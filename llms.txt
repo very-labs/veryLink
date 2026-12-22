@@ -1,0 +1,21 @@
+# veryLink
+
+> Lightweight, VPN-friendly, user-space C11 transport and access SDK with Noise_XXpsk3 encryption, three semantic lanes (control, realtime datagrams, multiplexed streams), pluggable carriers, and Swift/Android/C++/Web bindings. Licensed under Apache-2.0.
+
+Repository: https://github.com/very-labs/veryLink
+
+## Key Entry Points
+
+- [README.md](README.md): English overview, architecture diagram, capabilities, and acknowledgements.
+- [README.zh-CN.md](README.zh-CN.md): Simplified Chinese overview.
+- [GETTING_STARTED.md](GETTING_STARTED.md): Build, test, and loopback `vlink_demo` walkthrough.
+- [USE_CASES.md](USE_CASES.md): Topologies and real-world deployment patterns.
+- [AGENTS.md](AGENTS.md): Build/test commands and architectural invariants for contributors and coding agents.
+
+## Core Layout
+
+- `include/vlink/`, `src/core/`, `src/crypto/`, `src/identity/`: `libvlink_core` (Noise XXpsk3, BBRv2/SSCP, DRR mux, dynamic BDP, `VLCAPS`, `VLDRAIN`, `low_memory_profile`, `vlink_shortcode`).
+- `modules/`: 18 standalone C11 static libraries (`bbr`, `carrier`, `cookie`, `ext`, `handoff`, `lan_group`, `local_ipc`, `media`, `mesh_ctrl`, `mesh_socks`, `multipath`, `path_race`, `phys_if`, `relay`, `rt_input`, `shortcode`, `sync`, `udp_fwd`).
+- `tools/`: Daemons and CLIs (`vlinkd`, `vlink_relay`, `vlink_ctrl`, `vlink_mesh`, `vlink_demo`, `vlink_access`, `tools/gateway/vlink_mcp.py`).
+- `bindings/`: `swift/` & `VeryPassKit/` (SwiftPM), `android/` (JNI/Kotlin), `cpp/` (C++11), and `web/` (zero-dependency `@verylink/web` ESM SDK).
+- `.github/workflows/`: `ci.yml` (C/CTest Linux+macOS, Web, Python, Swift) and `release.yml` (manual GitHub Release builder).

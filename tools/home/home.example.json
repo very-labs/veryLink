@@ -1,0 +1,17 @@
+{
+  "port": 10443,
+  "zone": "home.example.com",
+  "routes": {
+    "media": {
+      "via": ["media.home.example.com:80", "hub.home.example.com:8096"],
+      "target": ["192.168.1.20", 8096]
+    },
+    "files": {
+      "via": ["files.home.example.com:443", "hub.home.example.com:5001"],
+      "target": ["192.168.1.10", 5001]
+    }
+  },
+  "users": {
+    "phone": {"sha256": "REPLACE_WITH_ISSUED_DIGEST", "allow": ["media", "files"]}
+  }
+}

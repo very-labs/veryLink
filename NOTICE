@@ -1,0 +1,27 @@
+veryLink
+Copyright (c) 2025-2026 veryLink Contributors
+Upstream repository: https://github.com/very-labs/veryLink
+
+This software is licensed under the Apache License, Version 2.0 (Apache-2.0).
+See the accompanying LICENSE file or https://www.apache.org/licenses/LICENSE-2.0
+for the full license text.
+
+Attribution Notice:
+Products or distributions incorporating veryLink should retain this NOTICE file
+and include an attribution notice (e.g., "Powered by veryLink" with a link to
+the upstream repository) in their documentation, About dialog, or legal notices.
+
+Third-Party Components & Ported Code:
+- Monocypher (third_party/monocypher/): Dual-licensed under CC0-1.0 / BSD-2-Clause.
+  Copyright (c) 2017-2023 Loup Vaillant; Copyright (c) 2017-2019 Michael Savage;
+  Copyright (c) 2017-2023 Fabio Scotoni. See third_party/monocypher/LICENCE.md.
+- SSCP-PROB congestion controller (src/core/cc.h, src/core/cc.c): Ported from
+  SSCP (MIT License), retaining the original algorithm and Q16.16 constants.
+
+Protocol Specifications & Design References:
+- Noise Protocol Framework (Noise_XXpsk3_25519_ChaChaPoly_BLAKE2b), IETF RFCs
+  (7693, 7748, 8439, 1928, 1982, 3550, 8260, 8985, 9000, 9002, 9218, 10069),
+  and BBRv2 congestion control model.
+- Architecture ideas referenced (no source code vendored): GameNetworkingSockets,
+  Yamux, MsQuic, iroh, Tailscale, ZeroTier, libp2p, Syncthing, LocalSend,
+  KDE Connect, RustDesk, and OpenUU.

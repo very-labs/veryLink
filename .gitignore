@@ -1,0 +1,35 @@
+# 构建产物
+build/
+out/
+*.o
+*.a
+*.so
+*.dylib
+*.xcframework/
+DerivedData/
+
+# 编辑器 / 系统
+.DS_Store
+.vscode/
+.idea/
+*.swp
+
+# 测试产物（golden vector 与脚本要入库，结果不入库）
+tests/results/
+*.pcap
+*.xpl
+
+# 本地构建目录
+.build/
+.swiftpm/
+build/
+build*/
+
+rust/target/
+
+# Python 字节码缓存
+__pycache__/
+*.py[cod]
+
+# 本地文档（仅保留在本地，不入库）
+docs/

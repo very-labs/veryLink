@@ -1,0 +1,8 @@
+module CVeryLink [system] {
+    header "../../../include/vlink/vlink.h"
+    header "../../../modules/multipath/include/vlink_multipath.h"
+    header "../../../modules/bbr/include/vlink_bbr.h"
+    header "../../../modules/udp_fwd/include/vlink_udp_fwd.h"
+    header "../../../modules/shortcode/include/vlink_shortcode.h"
+    export *
+}
