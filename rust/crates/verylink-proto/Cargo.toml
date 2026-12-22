@@ -1,0 +1,10 @@
+[package]
+name = "verylink-proto"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+verylink-crypto = { path = "../verylink-crypto" }
+
+[lints]
+workspace = true

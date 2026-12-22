@@ -1,0 +1,14 @@
+[package]
+name = "verylink-capi"
+version.workspace = true
+edition.workspace = true
+
+[lib]
+crate-type = ["staticlib", "rlib"]
+
+[dependencies]
+verylink-crypto = { path = "../verylink-crypto" }
+verylink-proto = { path = "../verylink-proto" }
+
+[lints]
+workspace = true
