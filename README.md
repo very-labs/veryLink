@@ -1,6 +1,6 @@
 # veryLink
 
-**English** | [简体中文](README.zh-CN.md) | [very-labs/veryLink](https://github.com/very-labs/veryLink)
+**English** | [简体中文](README.zh-CN.md) | [Docs](https://very-labs.github.io/veryLink-docs/) | [very-labs/veryLink](https://github.com/very-labs/veryLink)
 
 > **One encrypted session. Three semantic lanes. Pluggable carriers. Zero system VPN conflict.**
 

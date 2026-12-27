@@ -1,6 +1,6 @@
 # veryLink
 
-[English](README.md) | **简体中文** | [very-labs/veryLink](https://github.com/very-labs/veryLink)
+[English](README.md) | **简体中文** | [文档站](https://very-labs.github.io/veryLink-docs/) | [very-labs/veryLink](https://github.com/very-labs/veryLink)
 
 > **一条加密会话，三类语义车道，可插拔底层承载，零系统 VPN 冲突。**
 
