@@ -17,7 +17,7 @@ extern "C" {
  *     3. `VLINK_MP_ECF_STREAM`: Earliest-Completion-First per-stream striping with slow-path guard.
  */
 
-#define VLINK_MP_MAX_PATHS 4u
+#define VLINK_MP_MAX_PATHS 8u
 
 typedef enum vlink_mp_mode {
     VLINK_MP_MAIN_BACKUP = 0,
@@ -46,6 +46,7 @@ typedef struct vlink_mp_scheduler {
     uint32_t failover_rtt_ms;  /* Default 400 ms spike threshold vs better path */
     uint8_t promote_wins;      /* Consecutive telemetry-epoch wins required before promoting */
     uint8_t promote_watch_cur; /* 1=watch cur->update_gen (failover), 0=watch cand->update_gen (promotion) */
+    uint8_t promote_threshold; /* Consecutive wins needed to promote/failover (default 2, range 1..16) */
     int promote_cand_idx;
     uint64_t telemetry_gen;    /* Incremented on each vlink_mp_update_path() call */
     uint64_t last_promote_gen; /* Watched path's update_gen when promote_wins last advanced */
@@ -53,6 +54,11 @@ typedef struct vlink_mp_scheduler {
 
 void vlink_mp_init(vlink_mp_scheduler *mp, vlink_mp_mode mode);
 void vlink_mp_set_mode(vlink_mp_scheduler *mp, vlink_mp_mode mode);
+/* Runtime policy tuning for upper layers (pass 0 for any parameter to keep current value). */
+void vlink_mp_configure(vlink_mp_scheduler *mp,
+                        uint32_t max_loss_permille,
+                        uint32_t failover_rtt_ms,
+                        uint8_t promote_threshold);
 
 /* Upsert/update telemetry for `path_id`. Returns 0 on success, -1 if invalid/full. */
 int vlink_mp_update_path(vlink_mp_scheduler *mp, uint32_t path_id, uint8_t tier,

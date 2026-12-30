@@ -1,0 +1,15 @@
+menu "veryLink Embedded SDK"
+
+    config VLINK_ENABLE_NAMED
+        bool "Enable named relay client (vlink_named)"
+        default y
+        help
+            Include src/named/{wire,client}.c so ESP32 devices can dial through a vlink-relay.
+
+    config VLINK_ENABLE_SERVICE
+        bool "Enable service directory client (vlink_service / vlink_directory)"
+        default y
+        help
+            Include src/service/{service,directory}.c for resolving named gateway services.
+
+endmenu

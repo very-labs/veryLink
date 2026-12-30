@@ -1,4 +1,5 @@
 import Foundation
+import VeryPassBridge
 
 /// Lightweight LAN UDP broadcast discovery beacon (`Magic "VLB1"`) for zero-config
 /// `vlinkd` lookup on local networks, advertising whether the gateway already has a manager.
@@ -48,27 +49,15 @@ public struct VeryPassLANBeacon: Hashable, Sendable, Codable {
     }
 
     public static func isValidGatewayID(_ id: String) -> Bool {
-        id.utf8.count == 64 &&
-        id.utf8.allSatisfy { (48...57).contains($0) || (97...102).contains($0) } &&
-        id != String(repeating: "0", count: 64)
+        guard !id.utf8.contains(0) else { return false }
+        return id.withCString { vp_is_valid_key_hex($0) == 1 }
     }
 
     /// Strictly allows RFC 1918 private LAN IPv4 (10/8, 172.16/12, 192.168/16) or 127.0.0.1.
     /// Explicitly rejects public IPs and RFC 2544 / proxy Fake-IP ranges (198.18.0.0/15).
     public static func isPrivateLANIPv4(_ host: String) -> Bool {
-        let parts = host.split(separator: ".", omittingEmptySubsequences: false)
-        guard parts.count == 4 else { return false }
-        var octets: [UInt8] = []
-        for p in parts {
-            guard !p.isEmpty, p.count <= 3, let v = UInt8(p), String(v) == p else { return false }
-            octets.append(v)
-        }
-        let a = octets[0], b = octets[1]
-        if a == 10 { return true }
-        if a == 172 && (16...31).contains(b) { return true }
-        if a == 192 && b == 168 { return true }
-        if a == 127 && b == 0 && octets[2] == 0 && octets[3] == 1 { return true }
-        return false
+        guard !host.utf8.contains(0) else { return false }
+        return host.withCString { vp_is_private_lan_ipv4($0) == 1 }
     }
 }
 
@@ -89,7 +78,8 @@ public enum VeryPassManagerBootstrap {
     }
 
     public static func validateClaimPIN(_ pin: String) -> Bool {
-        pin.utf8.count == 6 && pin.utf8.allSatisfy { (48...57).contains($0) }
+        guard !pin.utf8.contains(0) else { return false }
+        return pin.withCString { vp_is_valid_pin($0) == 1 }
     }
 
     /// Seal a newly-claimed manager identity directory directly into the hardware biometric vault

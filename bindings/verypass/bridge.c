@@ -4,6 +4,7 @@
 #include <vlink/directory.h>
 #include <vlink/named.h>
 #include <vlink/service.h>
+#include <vlink_relay/endpoint_probe.h>
 
 #include <arpa/inet.h>
 #include <errno.h>
@@ -707,4 +708,45 @@ int vp_init_admin_identity(const char *home, const char *gateway, char device_pu
     }
     pthread_mutex_unlock(&g_vp_lock);
     return rc;
+}
+
+int vp_is_valid_key_hex(const char *id) {
+    return vlink_service_key_valid(id);
+}
+
+int vp_is_private_lan_ipv4(const char *host) {
+    return vlink_ep_is_private_lan_ipv4(host);
+}
+
+int vp_is_safe_host(const char *host) {
+    return vlink_ep_is_safe_host(host);
+}
+
+int vp_is_valid_pin(const char *pin) {
+    return vlink_ep_is_valid_pin(pin);
+}
+
+int vp_ep_build_stun_req(uint8_t out[20], const uint8_t txid[12]) {
+    return vlink_ep_probe_build_stun_req(out, txid);
+}
+
+int vp_ep_validate_stun_resp(const uint8_t *buf, unsigned long len,
+                             const uint8_t expected_txid[12]) {
+    return vlink_ep_probe_validate_stun_resp(buf, (size_t)len, expected_txid);
+}
+
+int vp_ep_probe_host(const char *host, uint16_t port, uint32_t timeout_ms,
+                     int *out_kind, uint32_t *out_rtt_ms, int *out_trusted,
+                     char *out_note, unsigned long note_cap) {
+    if (!out_kind || !out_rtt_ms || !out_trusted) return -1;
+    vlink_ep_probe_result r;
+    int rc = vlink_ep_probe_host(host, port, timeout_ms, &r);
+    if (rc != 0) return rc;
+    *out_kind = (int)r.kind;
+    *out_rtt_ms = r.rtt_ms;
+    *out_trusted = 0; /* Enforce advisory-only invariant at bridge boundary too */
+    if (out_note && note_cap > 0) {
+        snprintf(out_note, (size_t)note_cap, "%s", r.note);
+    }
+    return 0;
 }

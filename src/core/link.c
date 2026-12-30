@@ -85,6 +85,12 @@ vlink_result vlink_link_get(const vlink_link *l, vlink_link_status *out) {
     return VLINK_OK;
 }
 
+int vl_links_own(const vlink_link *links, const vlink_session *session) {
+    for (const vlink_link *l = links; l; l = l->next)
+        if (l->status.session == session) return 1;
+    return 0;
+}
+
 #ifndef VLINK_OMIT_FORWARD
 vlink_session *vl_link_online(const vlink_link *l) {
     return l->status.state == VLINK_LINK_ONLINE ? l->status.session : NULL;

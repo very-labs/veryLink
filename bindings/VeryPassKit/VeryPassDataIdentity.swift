@@ -26,15 +26,27 @@ public enum VeryPassRole: String, Sendable, Codable, CaseIterable {
 ///   and ciphertext never diverge across device migrations.
 public final class VeryPassDataIdentity: @unchecked Sendable {
     public static let shared = VeryPassDataIdentity()
+    public static let veryFamilyAppGroup = "group.com.veryfamily.verypass"
+    public static let veryFamilyKeychainGroup = "com.veryfamily.verypass"
 
     private let serviceName: String
+    private let accessGroup: String?
     private let storageRoot: URL
     private let ioQueue = DispatchQueue(label: "VeryPass.data-identity.io", qos: .userInitiated)
 
-    public init(serviceName: String = "com.verylink.verypass.data-identity", storageRoot: URL? = nil) {
+    public init(
+        serviceName: String = "com.verylink.verypass.data-identity",
+        storageRoot: URL? = nil,
+        appGroup: String? = nil,
+        accessGroup: String? = nil
+    ) {
         self.serviceName = serviceName
+        self.accessGroup = accessGroup
         if let storageRoot {
             self.storageRoot = storageRoot
+        } else if let appGroup,
+                  let container = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: appGroup) {
+            self.storageRoot = container.appendingPathComponent("VeryPassDataIdentity", isDirectory: true)
         } else {
             let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
                 ?? FileManager.default.temporaryDirectory
@@ -42,10 +54,30 @@ public final class VeryPassDataIdentity: @unchecked Sendable {
         }
     }
 
+    /// Shared family Data Key store backed entirely by Keychain Access Group (`<team>.com.veryfamily.verypass`)
+    /// so all first-party family apps on the same Apple Team share one Level 1 Data Key without needing a new App Group profile.
+    public static func veryFamily(teamPrefix: String? = nil) -> VeryPassDataIdentity {
+        let kcGroup = teamPrefix.map { "\($0).\(veryFamilyKeychainGroup)" }
+        return VeryPassDataIdentity(
+            serviceName: "com.veryfamily.verypass.data-identity",
+            accessGroup: kcGroup
+        )
+    }
+
+    /// One-shot migration: if this shared store lacks a Data Key for `gatewayID` while `legacy` already holds one,
+    /// re-seals the existing identity into this store so previously paired apps keep working seamlessly.
+    public func migrateIfNeeded(from legacy: VeryPassDataIdentity, gatewayID: String) async {
+        guard !hasDataIdentity(gatewayID: gatewayID), legacy.hasDataIdentity(gatewayID: gatewayID) else { return }
+        let pub = try? legacy.publicKey(gatewayID: gatewayID)
+        _ = try? await legacy.withDataHome(gatewayID: gatewayID) { tempHome in
+            try self.sealDataDirectory(homePath: tempHome, gatewayID: gatewayID, devicePub: pub)
+        }
+    }
+
     public func hasDataIdentity(gatewayID: String) -> Bool {
         ioQueue.sync {
-            guard let url = try? bundleFileURL(gatewayID: gatewayID) else { return false }
-            return FileManager.default.fileExists(atPath: url.path)
+            guard let gid = try? VeryPassAdminClient.validateDeviceKey(gatewayID) else { return false }
+            return hasBundleLocked(gatewayID: gid)
         }
     }
 
@@ -53,7 +85,7 @@ public final class VeryPassDataIdentity: @unchecked Sendable {
     public func ensureDataIdentity(gatewayID: String) throws -> String {
         try ioQueue.sync {
             let gid = try VeryPassAdminClient.validateDeviceKey(gatewayID)
-            if let url = try? bundleFileURL(gatewayID: gid), FileManager.default.fileExists(atPath: url.path) {
+            if hasBundleLocked(gatewayID: gid) {
                 return try readPublicKeyLocked(gatewayID: gid)
             }
             let fm = FileManager.default
@@ -98,11 +130,7 @@ public final class VeryPassDataIdentity: @unchecked Sendable {
             ioQueue.async {
                 do {
                     let gid = try VeryPassAdminClient.validateDeviceKey(gatewayID)
-                    let fileURL = try self.bundleFileURL(gatewayID: gid)
-                    guard FileManager.default.fileExists(atPath: fileURL.path) else {
-                        throw VeryPassAdminError.authFailed("未找到本机数据通道密钥（Data Key）")
-                    }
-                    let sealed = try Data(contentsOf: fileURL)
+                    let sealed = try self.loadBundleLocked(gatewayID: gid)
                     let kek = try self.loadKeyFromKeychain(account: gid)
                     let (idRaw, rawPeers) = try Self.unsealBundle(sealed, gatewayID: gid, using: kek)
                     let mergedPeers = try Self.mergeExtraPeers(rawPeers, extraPeers: extraPeers)
@@ -200,12 +228,15 @@ public final class VeryPassDataIdentity: @unchecked Sendable {
     public func deleteDataIdentity(gatewayID: String) throws {
         try ioQueue.sync {
             let gid = try VeryPassAdminClient.validateDeviceKey(gatewayID)
-            let query: [String: Any] = [
-                kSecClass as String: kSecClassGenericPassword,
-                kSecAttrService as String: serviceName,
-                kSecAttrAccount as String: gid,
-            ]
-            SecItemDelete(query as CFDictionary)
+            for acct in [gid, "\(gid).bundle", "\(gid).pub"] {
+                var query: [String: Any] = [
+                    kSecClass as String: kSecClassGenericPassword,
+                    kSecAttrService as String: serviceName,
+                    kSecAttrAccount as String: acct,
+                ]
+                if let accessGroup { query[kSecAttrAccessGroup as String] = accessGroup }
+                SecItemDelete(query as CFDictionary)
+            }
             if let u = try? bundleFileURL(gatewayID: gid) { Self.secureRemove(u) }
             if let p = try? pubFileURL(gatewayID: gid) { Self.secureRemove(p) }
         }
@@ -213,8 +244,32 @@ public final class VeryPassDataIdentity: @unchecked Sendable {
 
     // MARK: - Internal helpers (must be called on ioQueue)
 
+    private func hasBundleLocked(gatewayID gid: String) -> Bool {
+        if accessGroup != nil {
+            return (try? loadBlobFromKeychain(account: "\(gid).bundle")) != nil
+        }
+        guard let url = try? bundleFileURL(gatewayID: gid) else { return false }
+        return FileManager.default.fileExists(atPath: url.path)
+    }
+
+    private func loadBundleLocked(gatewayID gid: String) throws -> Data {
+        if accessGroup != nil {
+            return try loadBlobFromKeychain(account: "\(gid).bundle")
+        }
+        let fileURL = try bundleFileURL(gatewayID: gid)
+        guard FileManager.default.fileExists(atPath: fileURL.path) else {
+            throw VeryPassAdminError.authFailed("未找到本机数据通道密钥（Data Key）")
+        }
+        return try Data(contentsOf: fileURL)
+    }
+
     private func readPublicKeyLocked(gatewayID: String) throws -> String {
         let gid = try VeryPassAdminClient.validateDeviceKey(gatewayID)
+        if accessGroup != nil {
+            let data = try loadBlobFromKeychain(account: "\(gid).pub")
+            let text = String(data: data, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return try VeryPassAdminClient.validateDeviceKey(text)
+        }
         let metaURL = try pubFileURL(gatewayID: gid)
         let text = try String(contentsOf: metaURL, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
         return try VeryPassAdminClient.validateDeviceKey(text)
@@ -231,14 +286,30 @@ public final class VeryPassDataIdentity: @unchecked Sendable {
         }
         let kek = SymmetricKey(size: .bits256)
         let sealed = try Self.sealBundle(idData: idData, peersData: peersData, gatewayID: gid, using: kek)
+        let validPub = try devicePub.map { try VeryPassAdminClient.validateDeviceKey($0) }
+        if accessGroup != nil {
+            try saveBlobToKeychain(sealed, account: "\(gid).bundle")
+            try saveKeyToKeychain(kek, account: gid)
+            if let vp = validPub {
+                try saveBlobToKeychain(Data(vp.utf8), account: "\(gid).pub")
+            } else {
+                var delQuery: [String: Any] = [
+                    kSecClass as String: kSecClassGenericPassword,
+                    kSecAttrService as String: serviceName,
+                    kSecAttrAccount as String: "\(gid).pub"
+                ]
+                if let grp = accessGroup { delQuery[kSecAttrAccessGroup as String] = grp }
+                SecItemDelete(delQuery as CFDictionary)
+            }
+            return
+        }
         try ensureRootDir()
         // Write ciphertext atomically first, then update Keychain KEK (SecItemUpdate prefers in-place update)
         try Self.writePrivateFile(sealed, to: try bundleFileURL(gatewayID: gid))
         try saveKeyToKeychain(kek, account: gid)
         let pubURL = try pubFileURL(gatewayID: gid)
-        if let pub = devicePub {
-            let validPub = try VeryPassAdminClient.validateDeviceKey(pub)
-            try Self.writePrivateFile(Data(validPub.utf8), to: pubURL)
+        if let vp = validPub {
+            try Self.writePrivateFile(Data(vp.utf8), to: pubURL)
         } else {
             Self.secureRemove(pubURL)
         }
@@ -271,13 +342,18 @@ public final class VeryPassDataIdentity: @unchecked Sendable {
 
     private func saveKeyToKeychain(_ key: SymmetricKey, account: String) throws {
         let keyData = key.withUnsafeBytes { Data($0) }
-        let baseQuery: [String: Any] = [
+        try saveBlobToKeychain(keyData, account: account)
+    }
+
+    private func saveBlobToKeychain(_ blob: Data, account: String) throws {
+        var baseQuery: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: serviceName,
             kSecAttrAccount as String: account,
         ]
+        if let accessGroup { baseQuery[kSecAttrAccessGroup as String] = accessGroup }
         let updateAttrs: [String: Any] = [
-            kSecValueData as String: keyData,
+            kSecValueData as String: blob,
             kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
         ]
         let updStatus = SecItemUpdate(baseQuery as CFDictionary, updateAttrs as CFDictionary)
@@ -285,7 +361,7 @@ public final class VeryPassDataIdentity: @unchecked Sendable {
         if updStatus != errSecItemNotFound { SecItemDelete(baseQuery as CFDictionary) }
 
         var addQuery = baseQuery
-        addQuery[kSecValueData as String] = keyData
+        addQuery[kSecValueData as String] = blob
         addQuery[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         let status = SecItemAdd(addQuery as CFDictionary, nil)
         guard status == errSecSuccess else {
@@ -294,19 +370,28 @@ public final class VeryPassDataIdentity: @unchecked Sendable {
     }
 
     private func loadKeyFromKeychain(account: String) throws -> SymmetricKey {
-        let query: [String: Any] = [
+        let data = try loadBlobFromKeychain(account: account)
+        guard data.count == 32 else {
+            throw VeryPassAdminError.authFailed("读取 Data Key 长度无效")
+        }
+        return SymmetricKey(data: data)
+    }
+
+    private func loadBlobFromKeychain(account: String) throws -> Data {
+        var query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: serviceName,
             kSecAttrAccount as String: account,
             kSecReturnData as String: true,
             kSecMatchLimit as String: kSecMatchLimitOne,
         ]
+        if let accessGroup { query[kSecAttrAccessGroup as String] = accessGroup }
         var out: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary, &out)
-        guard status == errSecSuccess, let data = out as? Data, data.count == 32 else {
+        guard status == errSecSuccess, let data = out as? Data, !data.isEmpty else {
             throw VeryPassAdminError.authFailed("读取 Data Key 失败 (OSStatus \(status))")
         }
-        return SymmetricKey(data: data)
+        return data
     }
 
     static func mergeExtraPeers(_ rawPeers: Data, extraPeers: [(id: String, name: String)]) throws -> Data {

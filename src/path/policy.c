@@ -406,7 +406,7 @@ size_t vlink_path_diagnose(int path_kind, uint32_t srtt_ms, uint32_t loss_permil
     }
     if (loss_permille > 1000u) loss_permille = 1000u;
     int n = snprintf(out, out_cap, "path=%s rtt=%ums loss=%.1f%%%s",
-                     kind, srtt_ms, (double)loss_permille / 10.0, hint);
+                     kind, (unsigned)srtt_ms, (double)loss_permille / 10.0, hint);
     if (n < 0) {
         out[0] = '\0';
         return 0;

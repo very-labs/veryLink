@@ -201,6 +201,7 @@ int vlink_shm_ring_pop(vlink_shm_ring *ring, uint8_t *out_lane, uint8_t *out_msg
  * ============================================================================ */
 
 #if !defined(_WIN32)
+#include "lease.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
@@ -227,6 +228,9 @@ struct vlink_ipc_server {
 
 struct vlink_ipc_conn {
     int fd;
+    uint32_t unusable; /* 0: live, 1: failed, 2: leased to app IPC */
+    uint32_t legacy;
+    uint32_t quantum;
     vlink_ipc_peer_cred cred;
 };
 
@@ -615,10 +619,56 @@ int vlink_ipc_poll_disconnect(const vlink_ipc_conn *conn, int timeout_ms) {
 }
 
 int vlink_ipc_conn_fd(const vlink_ipc_conn *conn) { return conn ? conn->fd : -1; }
-void vlink_ipc_conn_close(vlink_ipc_conn *conn) {
-    if (!conn) return;
+
+uint32_t vl_ipc_quantum(const vlink_ipc_conn *conn) {
+    return conn->quantum ? conn->quantum : 65536u;
+}
+
+int vlink_ipc_configure(vlink_ipc_conn *conn, vlink_ipc_profile profile, vlink_ipc_tuning *out) {
+    if (!conn || !out || !conn->cred.verified || (unsigned)profile > VLINK_IPC_PROFILE_BULK ||
+        conn->quantum || load_u32_acq(&conn->legacy) || load_u32_acq(&conn->unusable)) return -1;
+    int request = profile == VLINK_IPC_PROFILE_MIXED || profile == VLINK_IPC_PROFILE_BULK ? 131072 : 0;
+    uint32_t chunk = profile == VLINK_IPC_PROFILE_INTERACTIVE ? 4096u :
+                     profile == VLINK_IPC_PROFILE_MIXED ? 16384u : 65536u;
+    if (request) {
+        (void)setsockopt(conn->fd, SOL_SOCKET, SO_SNDBUF, &request, sizeof request);
+        (void)setsockopt(conn->fd, SOL_SOCKET, SO_RCVBUF, &request, sizeof request);
+    }
+    int snd, rcv;
+    socklen_t size = sizeof snd;
+    if (getsockopt(conn->fd, SOL_SOCKET, SO_SNDBUF, &snd, &size) || size != sizeof snd || snd <= 0)
+        return -1;
+    size = sizeof rcv;
+    if (getsockopt(conn->fd, SOL_SOCKET, SO_RCVBUF, &rcv, &size) || size != sizeof rcv || rcv <= 0)
+        return -1;
+    conn->quantum = chunk;
+    out->requested_bytes = (uint32_t)request;
+    out->send_bytes = (uint32_t)snd;
+    out->receive_bytes = (uint32_t)rcv;
+    out->chunk_bytes = chunk;
+    return 0;
+}
+
+int vl_ipc_use_legacy(vlink_ipc_conn *conn) {
+    if (!conn || conn->fd < 0 || load_u32_acq(&conn->unusable)) return -1;
+    if (!load_u32_acq(&conn->legacy)) store_u32_rel(&conn->legacy, 1);
+    return 0;
+}
+
+int vl_ipc_claim(vlink_ipc_conn *conn) {
+    if (!conn || conn->fd < 0 || !conn->cred.verified || load_u32_acq(&conn->unusable) ||
+        load_u32_acq(&conn->legacy)) return -1;
+    store_u32_rel(&conn->unusable, 2);
+    return 0;
+}
+
+void vl_ipc_release(vlink_ipc_conn *conn) {
     if (conn->fd >= 0) close(conn->fd);
     free(conn);
+}
+
+void vlink_ipc_conn_close(vlink_ipc_conn *conn) {
+    if (conn && load_u32_acq(&conn->unusable) != 2) vl_ipc_release(conn);
 }
 
 static int write_all_bounded(int fd, const uint8_t *buf, size_t len, uint64_t deadline) {
@@ -666,9 +716,14 @@ static int read_exact_bounded(int fd, uint8_t *buf, size_t len, uint64_t deadlin
     return 1;
 }
 
+static int frame_result(vlink_ipc_conn *conn, int rc) {
+    if (rc == -1) store_u32_rel(&conn->unusable, 1);
+    return rc;
+}
+
 int vlink_ipc_send_frame(vlink_ipc_conn *conn, uint8_t lane, uint8_t msg_type,
                          const void *payload, uint32_t len, int timeout_ms) {
-    if (!conn || conn->fd < 0 || (len > 0 && !payload) || len > VLINK_IPC_MAX_FRAME) return -1;
+    if ((len > 0 && !payload) || len > VLINK_IPC_MAX_FRAME || vl_ipc_use_legacy(conn)) return -1;
     uint64_t deadline = ipc_now_ms() + (timeout_ms > 0 ? (uint64_t)timeout_ms : 0ULL);
     /* Coalesce small frames (<= 4 KiB) into ONE single send() syscall for minimum RTT (~5-10 us)! */
     if (len <= VLINK_IPC_COALESCE) {
@@ -677,27 +732,27 @@ int vlink_ipc_send_frame(vlink_ipc_conn *conn, uint8_t lane, uint8_t msg_type,
         pkt[1] = msg_type;
         put_be32(pkt + 2, len);
         if (len > 0) memcpy(pkt + VLINK_IPC_HDR_LEN, payload, len);
-        return write_all_bounded(conn->fd, pkt, VLINK_IPC_HDR_LEN + (size_t)len, deadline);
+        return frame_result(conn, write_all_bounded(conn->fd, pkt, VLINK_IPC_HDR_LEN + (size_t)len, deadline));
     }
     uint8_t hdr[VLINK_IPC_HDR_LEN];
     hdr[0] = lane;
     hdr[1] = msg_type;
     put_be32(hdr + 2, len);
     int rc = write_all_bounded(conn->fd, hdr, sizeof hdr, deadline);
-    if (rc != 0) return rc;
-    return write_all_bounded(conn->fd, (const uint8_t *)payload, len, deadline) == 0 ? 0 : -1;
+    if (rc != 0) return frame_result(conn, rc);
+    return frame_result(conn, write_all_bounded(conn->fd, (const uint8_t *)payload, len, deadline) == 0 ? 0 : -1);
 }
 
 int vlink_ipc_recv_frame(vlink_ipc_conn *conn, uint8_t *out_lane, uint8_t *out_msg_type,
                          void *buf, uint32_t cap, uint32_t *out_len, int timeout_ms) {
-    if (!conn || conn->fd < 0 || !out_len || (cap > 0 && !buf)) return -1;
+    if (!out_len || (cap > 0 && !buf) || vl_ipc_use_legacy(conn)) return -1;
     uint64_t deadline = ipc_now_ms() + (timeout_ms > 0 ? (uint64_t)timeout_ms : 0ULL);
     uint8_t hdr[VLINK_IPC_HDR_LEN];
     int rc = read_exact_bounded(conn->fd, hdr, sizeof hdr, deadline);
-    if (rc <= 0) return rc;
+    if (rc <= 0) return frame_result(conn, rc);
     uint32_t len = get_be32(hdr + 2);
-    if (len > VLINK_IPC_MAX_FRAME || len > cap) return -1;
-    if (len > 0 && read_exact_bounded(conn->fd, (uint8_t *)buf, len, deadline) != 1) return -1;
+    if (len > VLINK_IPC_MAX_FRAME || len > cap) return frame_result(conn, -1);
+    if (len > 0 && read_exact_bounded(conn->fd, (uint8_t *)buf, len, deadline) != 1) return frame_result(conn, -1);
     if (out_lane) *out_lane = hdr[0];
     if (out_msg_type) *out_msg_type = hdr[1];
     *out_len = len;
@@ -718,6 +773,7 @@ struct vlink_ipc_server {
 
 struct vlink_ipc_conn {
     HANDLE h;
+    uint32_t unusable;
     HANDLE read_ev;
     HANDLE write_ev;
     HANDLE peer_proc; /* Pinned OpenProcess handle at accept/connect time to eliminate PID-reuse TOCTOU */
@@ -1000,6 +1056,10 @@ int vlink_ipc_poll_disconnect(const vlink_ipc_conn *conn, int timeout_ms) {
 }
 
 int vlink_ipc_conn_fd(const vlink_ipc_conn *conn) { (void)conn; return -1; }
+int vlink_ipc_configure(vlink_ipc_conn *conn, vlink_ipc_profile profile, vlink_ipc_tuning *out) {
+    (void)conn; (void)profile; (void)out;
+    return -1;
+}
 void vlink_ipc_conn_close(vlink_ipc_conn *conn) {
     if (!conn) return;
     if (conn->h != INVALID_HANDLE_VALUE) CloseHandle(conn->h);
@@ -1043,35 +1103,41 @@ static int win_io_exact(HANDLE h, HANDLE ev, void *buf, DWORD len, int is_write,
     return 1;
 }
 
+static int frame_result(vlink_ipc_conn *conn, int rc) {
+    if (rc == -1) store_u32_rel(&conn->unusable, 1);
+    return rc;
+}
+
 int vlink_ipc_send_frame(vlink_ipc_conn *conn, uint8_t lane, uint8_t msg_type,
                          const void *payload, uint32_t len, int timeout_ms) {
-    if (!conn || conn->h == INVALID_HANDLE_VALUE || (len > 0 && !payload) || len > VLINK_IPC_MAX_FRAME) return -1;
+    if (!conn || conn->h == INVALID_HANDLE_VALUE || load_u32_acq(&conn->unusable) ||
+        (len > 0 && !payload) || len > VLINK_IPC_MAX_FRAME) return -1;
     ULONGLONG deadline = GetTickCount64() + (timeout_ms > 0 ? (ULONGLONG)timeout_ms : 0ULL);
     if (len <= VLINK_IPC_COALESCE) {
         uint8_t pkt[VLINK_IPC_HDR_LEN + VLINK_IPC_COALESCE];
         pkt[0] = lane; pkt[1] = msg_type; put_be32(pkt + 2, len);
         if (len > 0) memcpy(pkt + VLINK_IPC_HDR_LEN, payload, len);
         int rc = win_io_exact(conn->h, conn->write_ev, pkt, (DWORD)(VLINK_IPC_HDR_LEN + len), 1, deadline);
-        return rc == 1 ? 0 : (rc == 0 ? -2 : -1);
+        return frame_result(conn, rc == 1 ? 0 : (rc == 0 ? -2 : -1));
     }
     uint8_t hdr[VLINK_IPC_HDR_LEN];
     hdr[0] = lane; hdr[1] = msg_type; put_be32(hdr + 2, len);
     int rc = win_io_exact(conn->h, conn->write_ev, hdr, sizeof hdr, 1, deadline);
     if (rc == 0) return -2;
-    if (rc < 0) return -1;
-    return win_io_exact(conn->h, conn->write_ev, (void *)payload, (DWORD)len, 1, deadline) == 1 ? 0 : -1;
+    if (rc < 0) return frame_result(conn, -1);
+    return frame_result(conn, win_io_exact(conn->h, conn->write_ev, (void *)payload, (DWORD)len, 1, deadline) == 1 ? 0 : -1);
 }
 
 int vlink_ipc_recv_frame(vlink_ipc_conn *conn, uint8_t *out_lane, uint8_t *out_msg_type,
                          void *buf, uint32_t cap, uint32_t *out_len, int timeout_ms) {
-    if (!conn || conn->h == INVALID_HANDLE_VALUE || !out_len || (cap > 0 && !buf)) return -1;
+    if (!conn || conn->h == INVALID_HANDLE_VALUE || load_u32_acq(&conn->unusable) || !out_len || (cap > 0 && !buf)) return -1;
     ULONGLONG deadline = GetTickCount64() + (timeout_ms > 0 ? (ULONGLONG)timeout_ms : 0ULL);
     uint8_t hdr[VLINK_IPC_HDR_LEN];
     int rc = win_io_exact(conn->h, conn->read_ev, hdr, sizeof hdr, 0, deadline);
-    if (rc <= 0) return rc;
+    if (rc <= 0) return frame_result(conn, rc);
     uint32_t len = get_be32(hdr + 2);
-    if (len > VLINK_IPC_MAX_FRAME || len > cap) return -1;
-    if (len > 0 && win_io_exact(conn->h, conn->read_ev, buf, (DWORD)len, 0, deadline) != 1) return -1;
+    if (len > VLINK_IPC_MAX_FRAME || len > cap) return frame_result(conn, -1);
+    if (len > 0 && win_io_exact(conn->h, conn->read_ev, buf, (DWORD)len, 0, deadline) != 1) return frame_result(conn, -1);
     if (out_lane) *out_lane = hdr[0];
     if (out_msg_type) *out_msg_type = hdr[1];
     *out_len = len;

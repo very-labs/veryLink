@@ -1,7 +1,7 @@
 #ifndef VLINK_RV_WIRE_H
 #define VLINK_RV_WIRE_H
-#include "path/rendezvous.h"
 #include "core/endpoint.h"
+#include "path/rendezvous.h"
 
 #include <errno.h>
 #include <stdio.h>

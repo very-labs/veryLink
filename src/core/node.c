@@ -11,7 +11,9 @@
 #include <time.h>
 
 #include "core/conn.h"
+#include "core/frame_reader.h"
 #include "core/link.h"
+#include "core/session_owner.h"
 #include "util/varint.h"
 #ifndef VLINK_OMIT_PUNCH
 #include "monocypher.h"
@@ -35,7 +37,6 @@
 #define VLINK_LOCAL_CAPS (VLINK_CAP_ABS_FLOW | VLINK_CAP_CHAN_PRIO | VLINK_CAP_CHAN_ABORT | \
                           VLINK_CAP_VARINT_CH | VLINK_CAP_MULTI_BRIDGE | VLINK_CAP_TIERED_AUTH)
 #define PROBE_LEN 20
-#define MSG_CAP (VLINK_MESSAGE_MAX + 5u)
 #define CHAN_WINDOW VL_MUX_WINDOW
 #define CHAN_CREDIT 0x54u
 #define CHAN_PRIO   0x55u
@@ -115,6 +116,7 @@ struct vlink_session {
     int private_attempt;
     int dead;
     uint32_t pins;
+    vl_session_owner *owner;
     uint64_t created_seq;
     int event_open, event_paired, event_readable;
     uint32_t event_path;
@@ -186,9 +188,7 @@ struct vlink_session {
     } paths[4];
     int npaths;
 
-    uint8_t *msg_buf; /* heap: allocated on first message */
-    size_t msg_cap;
-    size_t msg_len;
+    vl_frame_reader frames;
 
 #define MAX_CHANS ((int)VL_MUX_SLOTS)
     struct vlink_stream chans[VL_MUX_SLOTS];
@@ -198,6 +198,7 @@ struct vlink_session {
     transfer_queue transfers;
 #endif
     int framed; /* use the message layer: poll drains and dispatches */
+    int dedicated; /* stays set after close: no legacy reads of residual bytes */
     struct app_msg appq[16];
     int drain_pending;
     int appq_head;
@@ -210,8 +211,6 @@ struct vlink_session {
     uint16_t peer_proto_ver;
     uint32_t peer_caps;
     uint32_t negotiated_caps;
-    uint8_t *chan_tmp;
-    size_t chan_cap;
 };
 
 #define MAX_FWD_SERVICES 64
@@ -397,6 +396,7 @@ static void tcp_note(const char *what, const char *why, int fd, int err);
 /* A session needs the message layer if the app uses it, or if this node
  * hosts service forwards (CHAN_OPEN arrives for them). */
 static int session_is_framed(vlink_node *n, vlink_session *s) {
+    if (s->dedicated) return s->owner != NULL;
     if (s->framed || n->service_cb) return 1;
 #ifndef VLINK_OMIT_FORWARD
     for (int k = 0; k < MAX_FWD_SERVICES; k++) {
@@ -405,7 +405,11 @@ static int session_is_framed(vlink_node *n, vlink_session *s) {
 #endif
     return 0;
 }
-static size_t session_recv_raw(vlink_session *s, uint8_t *type, void *buf, size_t cap);
+static int session_has_room(const vlink_session *s) {
+    return s->owner ? s->owner->rx.state == VL_SLOT_EMPTY : s->appq_len < 16;
+}
+static void session_dispatch_frames(vlink_session *s);
+static int task_owns_bulk(const vlink_session *s);
 static void chan_handle(vlink_session *s, uint8_t type, const uint8_t *payload, size_t plen);
 static void appq_push(vlink_session *s, uint8_t type, const void *data, size_t len);
 static void chan_maybe_release(struct vlink_stream *st);
@@ -429,7 +433,7 @@ static uint64_t node_rng(vlink_node *n) {
     if (n->cfg.rng_next) return n->cfg.rng_next(n->cfg.rng_ctx);
 #if defined(__APPLE__) || defined(__FreeBSD__) || defined(__OpenBSD__)
     arc4random_buf(&v, sizeof v);
-#elif defined(_WIN32)
+#elif defined(_WIN32) || defined(ESP_PLATFORM)
     if (vl_random_bytes(&v, sizeof v) != 0) v = 0;
 #elif defined(__linux__)
     {
@@ -712,7 +716,7 @@ static void retry_schedule(vlink_session *s, uint64_t now) {
     unsigned ceiling = metered ? 60000 : 30000;
     if (s->retry_delay > ceiling) s->retry_delay = ceiling;
     s->retry_at = now + s->retry_delay;
-    if (getenv("VLINK_DEBUG_TCP")) fprintf(stderr, "vlink: retry in %u ms\n", s->retry_delay);
+    if (getenv("VLINK_DEBUG_TCP")) fprintf(stderr, "vlink: retry in %u ms\n", (unsigned)s->retry_delay);
 }
 
 static int standby_paused(const vlink_session *s) {
@@ -1151,9 +1155,10 @@ int vlink_next_timeout_ms(vlink_node *node) {
         }
 #endif
         if (node->handler && !s->private_attempt && !s->sas_active && s->last_state == VLINK_OPEN &&
-            (!s->event_open || (!s->event_readable && s->appq_len) ||
+            (!s->event_open || (!s->dedicated && !s->event_readable && s->appq_len) ||
              s->event_path != vlink_conn_path_id(s->conn, vlink_conn_path_active(s->conn)))) return 0;
-        if (s->drain_pending && s->appq_len < 16) return 0;
+        if (s->drain_pending && !s->private_attempt && !s->sas_active && !s->dial_deadline &&
+            session_has_room(s)) return 0;
         if (s->dial_connecting) {
             t = 1000;
         } else if (s->probe_pending && vlink_session_get_state(s) == VLINK_CONNECTING) {
@@ -1424,7 +1429,8 @@ static vlink_result relay_bind(vlink_session *a, const char *id_a, vlink_session
     if (!a || !b || a->node != b->node || !route || !memcmp(route, (uint8_t[12]){0}, 12) ||
         vlink_identity_parse_id(id_a, pa) || vlink_identity_parse_id(id_b, pb) || !memcmp(pa, pb, 32))
         return VLINK_E_INVALID_ARGUMENT;
-    if (a->node->polling || a->relay_role || b->relay_role) return VLINK_E_WOULD_BLOCK;
+    if (a->node->polling || a->relay_role || b->relay_role || b->owner || (bridge && a->owner))
+        return VLINK_E_WOULD_BLOCK;
     vlink_result rc = coord_check(a, pa);
     if (!rc) rc = coord_check(b, pb);
     if (rc) return rc;
@@ -1490,7 +1496,7 @@ static vlink_result relay_start(vlink_session *via, const char *relay_id, const 
     if (!via || !route || !memcmp(route, (uint8_t[12]){0}, 12) || !timeout || timeout > 10000 ||
         (!out && !via->node->accept) || vlink_identity_parse_id(relay_id, relay) ||
         vlink_identity_parse_id(peer_id, peer) || !memcmp(relay, peer, 32)) return VLINK_E_INVALID_ARGUMENT;
-    if (via->node->polling || via->relay_role) return VLINK_E_WOULD_BLOCK;
+    if (via->node->polling || via->relay_role || via->owner) return VLINK_E_WOULD_BLOCK;
     vlink_result rc = coord_check(via, relay);
     if (rc) return rc;
     if (!vlink_identity_has_peer(via->node->identity, peer)) return VLINK_E_NOT_PAIRED;
@@ -2090,6 +2096,7 @@ static void fwd_pump(vlink_node *node) {
 static void session_release(vlink_node *n, vlink_session *s) {
     int i;
     if (!s) return;
+    if (s->owner) s->owner->invalidate(s->owner->ctx, VLINK_E_CLOSED);
 #ifndef VLINK_OMIT_RENDEZVOUS_CLIENT
     vlink_relay_stop(s);
 #endif
@@ -2118,9 +2125,8 @@ static void session_release(vlink_node *n, vlink_session *s) {
     transfer_shutdown(&s->transfers);
 #endif
     vlink_conn_free(s->conn);
-    free(s->msg_buf);
+    free(s->frames.data);
     free(s->tcp_out);
-    free(s->chan_tmp);
     for (i = 0; i < MAX_CHANS; i++) free(s->chans[i].rx);
     for (i = 0; i < 16; i++) free(s->appq[i].data);
     free(s);
@@ -2162,7 +2168,8 @@ static void notify_open_events(vlink_session *s) {
         s->event_paired = 1;
         emit_event(s, VLINK_EVENT_PAIRED, NULL);
     }
-    if (s->event_open && vlink_session_get_state(s) == VLINK_OPEN && s->appq_len && !s->event_readable) {
+    if (!s->dedicated && s->event_open && vlink_session_get_state(s) == VLINK_OPEN &&
+        s->appq_len && !s->event_readable) {
         s->event_readable = 1;
         emit_event(s, VLINK_EVENT_MESSAGE, NULL);
     }
@@ -2493,7 +2500,7 @@ static void caps_send(vlink_session *s) {
     msg[10] = (uint8_t)(caps >> 8);  msg[11] = (uint8_t)(caps & 0xffu);
     msg[12] = (uint8_t)(win >> 24);  msg[13] = (uint8_t)(win >> 16);
     msg[14] = (uint8_t)(win >> 8);   msg[15] = (uint8_t)(win & 0xffu);
-    if (vlink_session_send_message_ex(s, VLINK_MSG_PROBE, msg, sizeof msg) == VLINK_OK) {
+    if (!vlink_conn_queue_msg(s->conn, VLINK_MSG_PROBE, msg, sizeof msg)) {
         s->caps_sent = 1;
     }
 }
@@ -2541,7 +2548,8 @@ vlink_result vlink_session_send_drain(vlink_session *session, uint16_t grace_sec
     msg[7] = (uint8_t)(grace_seconds >> 8);
     msg[8] = (uint8_t)(grace_seconds & 0xffu);
     msg[9] = 0;
-    return vlink_session_send_message_ex(session, VLINK_MSG_PROBE, msg, sizeof msg);
+    if (session->dial_deadline) return VLINK_E_WOULD_BLOCK;
+    return vlink_result_from_reason(vlink_conn_queue_msg(session->conn, VLINK_MSG_PROBE, msg, sizeof msg));
 }
 
 uint32_t vlink_session_drain_generation(const vlink_session *session) {
@@ -2828,46 +2836,8 @@ int vlink_poll(vlink_node *node, int timeout_ms) {
             else if (now >= s->tcp_verify_until) tcp_drop(s, "validation-timeout");
         }
         if (s->sas_active) sas_pump(s);
-        if (!s->private_attempt && !s->sas_active && !s->dial_deadline && session_is_framed(node, s)) {
-            if (!s->caps_sent && vlink_conn_state(s->conn) == VLINK_CONN_OPEN) caps_send(s);
-            int drained = 0;
-            if (!s->chan_tmp) {
-                s->chan_tmp = (uint8_t *)malloc(MSG_CAP);
-                s->chan_cap = s->chan_tmp ? MSG_CAP : 0;
-            }
-            /* Leave excess frames in reassembly/stream storage. Not reading
-             * the stream eventually stops granting credit to a busy sender. */
-            s->drain_pending = s->chan_tmp != NULL;
-            while (s->chan_tmp && s->appq_len < 16 && drained++ < 16) {
-                uint8_t type = 0;
-                size_t n = session_recv_raw(s, &type, s->chan_tmp, s->chan_cap);
-                if (n == SIZE_MAX) {
-                    s->drain_pending = 0;
-                    break;
-                }
-                if (type == VLINK_MSG_PROBE) {
-                    /* Path-quality probe (4B), v2 caps ("VLCAPS" + 10B), or hot-swap drain ("VLDRAIN" + 3B). */
-                    if (n == 16 && memcmp(s->chan_tmp, "VLCAPS", 6) == 0) {
-                        caps_handle(s, s->chan_tmp + 6, n - 6);
-                    } else if (n == 10 && memcmp(s->chan_tmp, "VLDRAIN", 7) == 0) {
-                        s->peer_draining = 1;
-                        s->drain_generation++;
-                        s->peer_drain_grace_s = (uint16_t)(((uint16_t)s->chan_tmp[7] << 8) | s->chan_tmp[8]);
-                    }
-                } else if (type == VLINK_MSG_CAPS) {
-                    caps_handle(s, s->chan_tmp, n);
-                }
-#ifndef VLINK_OMIT_RENDEZVOUS_CLIENT
-                else if (type == VLINK_MSG_RELAY_PACKET) relay_receive(s, s->chan_tmp, n);
-#endif
-                else if (type >= VLINK_MSG_CHAN_OPEN && type <= CHAN_ABORT)
-                    chan_handle(s, type, s->chan_tmp, n);
-                else
-                    appq_push(s, type, s->chan_tmp, n);
-            }
-            for (int k = 0; k < MAX_CHANS; ++k)
-                if (s->chans[k].used) chan_flush_updates(&s->chans[k]);
-        }
+        if (!s->private_attempt && !s->sas_active && !s->dial_deadline && session_is_framed(node, s))
+            session_dispatch_frames(s);
         if (s->probe_pending && now >= s->probe_at + 500) {
             uint8_t probe[PROBE_LEN];
             build_probe(probe);
@@ -3151,6 +3121,13 @@ vlink_result vlink_node_forget_peer(vlink_node *node, const char *device_id) {
     if (!node->identity) return VLINK_E_UNSUPPORTED;
     if (!vlink_identity_has_peer(node->identity, pub)) return VLINK_E_NOT_FOUND;
     if (vlink_identity_forget(node->identity, pub)) return VLINK_E_IDENTITY;
+    /* An opt-in service lease, unlike a bare connection, requires a current grant. */
+    for (int i = 0; i < node->nsessions; ++i) {
+        vlink_session *s = node->sessions[i];
+        const uint8_t *peer = s->owner ? vlink_conn_peer_static(s->conn) : NULL;
+        if (peer && !memcmp(peer, pub, sizeof pub))
+            s->owner->invalidate(s->owner->ctx, VLINK_E_NOT_PAIRED);
+    }
 #ifndef VLINK_OMIT_FORWARD
     vl_links_forget(node->links);
 #endif
@@ -3466,9 +3443,74 @@ int vlink_session_retain(vlink_session *session) {
 }
 
 int vlink_session_release(vlink_session *session) {
-    if (!session || !session->pins) return -1;
+    if (!session || session->pins <= (uint32_t)(session->owner != NULL)) return -1;
     session->pins--;
     return 0;
+}
+
+vlink_result vl_session_claim(vlink_session *s, vl_session_owner *owner) {
+    if (!s || !owner || !owner->invalidate || !owner->rx.data || !owner->rx.cap ||
+        owner->rx.state != VL_SLOT_EMPTY) return VLINK_E_INVALID_ARGUMENT;
+    if (!s->node->secure) return VLINK_E_IDENTITY;
+    if (vlink_session_get_state(s) == VLINK_CLOSED) return VLINK_E_CLOSED;
+    if (s->dedicated || s->private_attempt || s->sas_active || vl_links_own(s->node->links, s) ||
+        task_owns_bulk(s) || vlink_conn_xfer_active(s->conn) || vlink_conn_xfer_buffered(s->conn))
+        return VLINK_E_WOULD_BLOCK;
+#ifndef VLINK_OMIT_RENDEZVOUS_CLIENT
+    if (s->relay_role && s->relay_role != RELAY_INNER) return VLINK_E_WOULD_BLOCK;
+#endif
+#ifndef VLINK_OMIT_FORWARD
+    for (int i = 0; i < MAX_FWD_LISTENS; ++i)
+        if (s->node->listens[i].used && s->node->listens[i].session == s) return VLINK_E_WOULD_BLOCK;
+#endif
+    for (int i = 0; i < MAX_CHANS; ++i) if (s->chans[i].used) return VLINK_E_WOULD_BLOCK;
+    if (vlink_session_retain(s)) return VLINK_E_WOULD_BLOCK;
+    s->owner = owner;
+    s->dedicated = 1;
+    s->framed = 1;
+    /* A late claim may already have bytes to dispatch. A fresh dial must
+     * wait for its transport, not keep the host's next timeout at zero. */
+    s->drain_pending = s->last_state == VLINK_OPEN;
+    return VLINK_OK;
+}
+
+void vl_session_unclaim(vlink_session *s, vl_session_owner *owner) {
+    if (!s || s->owner != owner || !owner) return;
+    s->owner = NULL;
+    s->drain_pending = 0;
+    (void)vlink_session_release(s);
+}
+
+int vl_session_control_drained(const vlink_session *s) {
+    return !s->tcp_outlen && vl_conn_control_drained(s->conn);
+}
+
+/* Application I/O on a leased session goes through the matching owner only.
+ * Transport management (including changing path or disconnecting) stays live. */
+vlink_result vl_session_write(vlink_session *s, const vl_session_owner *owner,
+                              uint8_t type, const void *data, size_t len) {
+    if (!s || !owner || s->owner != owner) return VLINK_E_CLOSED;
+    if (len > VLINK_MESSAGE_MAX || (!data && len)) return VLINK_E_INVALID_ARGUMENT;
+    if (s->dial_deadline) return VLINK_E_WOULD_BLOCK;
+    return vlink_result_from_reason(vlink_conn_queue_msg(s->conn, type, data, len));
+}
+
+vlink_result vl_session_send_latest(vlink_session *s, const vl_session_owner *owner,
+                                    uint64_t key, uint16_t ttl, const void *data, size_t len) {
+    if (!s || !owner || s->owner != owner) return VLINK_E_CLOSED;
+    if (!data || !len || len > 1100) return VLINK_E_INVALID_ARGUMENT;
+    return vlink_result_from_reason(vlink_conn_send_dgram(s->conn, VLINK_LANE_R, key, ttl,
+                                                        node_now(s->node), data, len));
+}
+
+vlink_result vl_session_recv_latest(vlink_session *s, const vl_session_owner *owner,
+                                    void *buf, size_t cap, size_t *len) {
+    if (!s || !owner || s->owner != owner) return VLINK_E_CLOSED;
+    if (!len || (!buf && cap)) return VLINK_E_INVALID_ARGUMENT;
+    size_t n = vlink_conn_recv_lane(s->conn, VLINK_LANE_R, buf, cap);
+    if (n == SIZE_MAX) return VLINK_E_WOULD_BLOCK;
+    *len = n;
+    return n > cap ? VLINK_E_BUFFER_TOO_SMALL : VLINK_OK;
 }
 
 void vlink_session_close(vlink_session *session) {
@@ -3496,13 +3538,13 @@ const char *vlink_session_send(vlink_session *session, const void *buf, size_t l
     if (len && !buf) return "bad-request";
     /* Async dials wait for admission; legacy sessions keep their original
      * pre-open queue semantics. */
-    if (session->dial_deadline) return "busy";
+    if (session->dial_deadline || session->owner) return "busy";
     return vlink_conn_queue(session->conn, buf, len);
 }
 
 const char *vlink_session_finish(vlink_session *session) {
     if (!session) return "closed";
-    if (session->dial_deadline) return "busy";
+    if (session->dial_deadline || session->owner) return "busy";
     return vlink_conn_finish(session->conn);
 }
 
@@ -3514,7 +3556,7 @@ int vlink_session_eof(vlink_session *session) {
 size_t vlink_session_recv(vlink_session *session, void *buf, size_t cap) {
     if (!session) return 0;
     /* Compare-code pairing owns the stream until both users confirm. */
-    if (session->sas_active) return 0;
+    if (session->sas_active || session->dedicated) return 0;
     return vlink_conn_read(session->conn, buf, cap);
 }
 
@@ -3785,7 +3827,8 @@ const char *vlink_session_send_probe(vlink_session *session, uint32_t seq) {
     be[1] = (uint8_t)(seq >> 16);
     be[2] = (uint8_t)(seq >> 8);
     be[3] = (uint8_t)seq;
-    return vlink_session_send_message(session, VLINK_MSG_PROBE, be, sizeof be);
+    if (session->dial_deadline) return "busy";
+    return vlink_conn_queue_msg(session->conn, VLINK_MSG_PROBE, be, sizeof be);
 }
 
 void vlink_session_stats(vlink_session *session, vlink_stats *out) {
@@ -4137,14 +4180,14 @@ const char *vlink_session_send_datagram(vlink_session *session, uint8_t lane,
                                         uint64_t coalesce_key, uint16_t ttl_ms, const void *data,
                                         size_t len) {
     if (!session) return "closed";
-    if (session->dial_deadline) return "busy";
+    if (session->dial_deadline || session->owner) return "busy";
     return vlink_conn_send_dgram(session->conn, lane, coalesce_key, ttl_ms, node_now(session->node), data,
                                 len);
 }
 
 size_t vlink_session_recv_datagram(vlink_session *session, uint8_t *lane, uint32_t *seq,
                                    void *buf, size_t cap) {
-    if (!session) return 0;
+    if (!session || session->dedicated) return 0;
     return vlink_conn_recv_dgram(session->conn, lane, seq, buf, cap);
 }
 
@@ -4158,47 +4201,58 @@ const char *vlink_session_send_message(vlink_session *session, uint8_t type, con
                                        size_t len) {
     if (!session) return "closed";
     if (len > VLINK_MESSAGE_MAX || (len && !payload)) return "bad-request";
-    if (session->dial_deadline) return "busy";
+    if (session->dial_deadline || session->owner) return "busy";
     return vlink_conn_queue_msg(session->conn, type, payload, len);
 }
 
-/* SIZE_MAX means incomplete; a zero-length payload is a complete frame. */
-static size_t session_recv_raw(vlink_session *session, uint8_t *type, void *buf, size_t cap) {
-    if (!session) return SIZE_MAX;
-    if (!session->msg_buf) {
-        session->msg_buf = (uint8_t *)malloc(MSG_CAP);
-        if (!session->msg_buf) return SIZE_MAX;
-        session->msg_cap = MSG_CAP;
+static void stage_message(vl_message_slot *slot, uint8_t type, const uint8_t *data, size_t len) {
+    if (len && len <= slot->cap) memcpy(slot->data, data, len);
+    slot->type = type;
+    slot->len = (uint32_t)len;
+    slot->state = VL_SLOT_STAGED;
+}
+
+static void session_dispatch_frames(vlink_session *s) {
+    if (!s->caps_sent) caps_send(s);
+    /* Leave excess frames in reassembly/stream storage. No more stream
+     * credit while the recipient holds a slot or a full legacy queue. */
+    s->drain_pending = 1;
+    for (int left = 16; left && session_has_room(s); --left) {
+        if (s->owner && s->appq_len) {
+            /* A late claim can follow enable_messages + poll. Preserve the
+             * old FIFO prefix, but never add to it once claimed. */
+            struct app_msg *m = &s->appq[s->appq_head];
+            stage_message(&s->owner->rx, m->type, m->data, m->len);
+            free(m->data);
+            m->data = NULL;
+            s->appq_head = (s->appq_head + 1) % 16;
+            --s->appq_len;
+            break;
+        }
+        uint8_t type;
+        const uint8_t *data;
+        size_t n = vl_frame_next(&s->frames, s->conn, &type, &data);
+        if (n == SIZE_MAX) { s->drain_pending = 0; break; }
+        if (type == VLINK_MSG_PROBE) {
+            if (n == 16 && !memcmp(data, "VLCAPS", 6)) caps_handle(s, data + 6, n - 6);
+            else if (n == 10 && !memcmp(data, "VLDRAIN", 7)) {
+                s->peer_draining = 1;
+                ++s->drain_generation;
+                s->peer_drain_grace_s = (uint16_t)(((uint16_t)data[7] << 8) | data[8]);
+            }
+        } else if (type == VLINK_MSG_CAPS) caps_handle(s, data, n);
+        /* Never dispatch service callbacks on a dedicated application stream.
+         * The owner checks type, size and authorization before publication. */
+        else if (s->owner) stage_message(&s->owner->rx, type, data, n);
+#ifndef VLINK_OMIT_RENDEZVOUS_CLIENT
+        else if (type == VLINK_MSG_RELAY_PACKET) relay_receive(s, data, n);
+#endif
+        else if (type >= VLINK_MSG_CHAN_OPEN && type <= CHAN_ABORT) chan_handle(s, type, data, n);
+        else appq_push(s, type, data, n);
     }
-    for (;;) {
-        if (session->msg_len >= 4) {
-            uint32_t len = ((uint32_t)session->msg_buf[0] << 24) |
-                           ((uint32_t)session->msg_buf[1] << 16) |
-                           ((uint32_t)session->msg_buf[2] << 8) | session->msg_buf[3];
-            if (len == 0 || len > session->msg_cap - 4) {
-                /* Cannot resynchronise safely: the peer broke the framing. */
-                vlink_conn_close(session->conn, 0x03, "bad-message");
-                return SIZE_MAX;
-            }
-            if (session->msg_len >= 4 + len) {
-                size_t body = len - 1;
-                size_t n = body < cap ? body : cap;
-                if (type) *type = session->msg_buf[4];
-                if (n) memcpy(buf, session->msg_buf + 5, n);
-                memmove(session->msg_buf, session->msg_buf + 4 + len,
-                        session->msg_len - 4 - len);
-                session->msg_len -= 4 + len;
-                return body;
-            }
-        }
-        {
-            size_t room = session->msg_cap - session->msg_len;
-            size_t got;
-            if (room == 0) return SIZE_MAX;
-            got = vlink_conn_read(session->conn, session->msg_buf + session->msg_len, room);
-            if (got == 0) return SIZE_MAX;
-            session->msg_len += got;
-        }
+    if (!s->owner) {
+        for (int k = 0; k < MAX_CHANS; ++k)
+            if (s->chans[k].used) chan_flush_updates(&s->chans[k]);
     }
 }
 
@@ -4255,6 +4309,7 @@ static void appq_push(vlink_session *s, uint8_t type, const void *data, size_t l
 
 vlink_result vlink_session_enable_messages(vlink_session *session) {
     if (!session) return VLINK_E_INVALID_ARGUMENT;
+    if (session->owner) return VLINK_E_WOULD_BLOCK;
     if (vlink_session_get_state(session) == VLINK_CLOSED) return VLINK_E_CLOSED;
     session->framed = 1;
     return VLINK_OK;
@@ -4266,6 +4321,7 @@ static vlink_result receive_message(vlink_session *session, int filter, uint8_t 
     if (!len) return VLINK_E_INVALID_ARGUMENT;
     *len = 0;
     if (!session || (!buf && cap)) return VLINK_E_INVALID_ARGUMENT;
+    if (session->dedicated) return session->owner ? VLINK_E_WOULD_BLOCK : VLINK_E_CLOSED;
     session->framed = 1;
     int i = 0;
     while (filter >= 0 && i < session->appq_len &&
@@ -4341,6 +4397,7 @@ vlink_result vlink_channel_open(vlink_session *s, vlink_channel_kind kind, vlink
     if (!out) return VLINK_E_INVALID_ARGUMENT;
     *out = NULL;
     if (!s || (unsigned)kind > VLINK_CHANNEL_BACKGROUND) return VLINK_E_INVALID_ARGUMENT;
+    if (s->owner) return VLINK_E_WOULD_BLOCK;
     if (vlink_session_get_state(s) == VLINK_CLOSED) return VLINK_E_CLOSED;
     if (channel_tag(kind) >= 0) s->framed = 1;
     s->channels[kind].session = s;
@@ -4352,6 +4409,7 @@ vlink_result vlink_channel_open(vlink_session *s, vlink_channel_kind kind, vlink
 static vlink_result channel_ready(vlink_channel *ch) {
     if (!ch) return VLINK_E_INVALID_ARGUMENT;
     vlink_session *s = ch->session;
+    if (s->owner) return VLINK_E_WOULD_BLOCK;
     if (vlink_session_get_state(s) == VLINK_CLOSED) return VLINK_E_CLOSED;
     return s->last_state == VLINK_OPEN && !s->sas_active ? VLINK_OK : VLINK_E_WOULD_BLOCK;
 }
@@ -4658,7 +4716,7 @@ const char *vlink_stream_open(vlink_session *session, const char *service, vlink
 
     if (out) *out = NULL;
     if (!session || !service) return "bad-request";
-    if (session->dial_deadline) return "busy";
+    if (session->dial_deadline || session->owner) return "busy";
     slen = strlen(service);
     if (!slen || slen > 60) return "bad-request";
     /* Simultaneous OPENs must not replace each other's local stream.
@@ -4887,6 +4945,7 @@ vlink_result vlink_receiver_create(vlink_session *s, uint64_t total, const uint8
     if (!out) return VLINK_E_INVALID_ARGUMENT;
     *out = NULL;
     if (!s || !digest) return VLINK_E_INVALID_ARGUMENT;
+    if (s->owner) return VLINK_E_WOULD_BLOCK;
     if (vlink_session_get_state(s) == VLINK_CLOSED) return VLINK_E_CLOSED;
     if (s->last_state != VLINK_OPEN || s->sas_active) return VLINK_E_WOULD_BLOCK;
     return receiver_start(&s->transfers, s->conn, total, digest,
@@ -4896,6 +4955,7 @@ vlink_result vlink_receiver_create(vlink_session *s, uint64_t total, const uint8
 static vlink_result restore_task(vlink_session *s, const vlink_prefix *p,
                                  vlink_receiver **rx, vlink_transfer **tx) {
     if (!s || !p || (!rx && !tx)) return VLINK_E_INVALID_ARGUMENT;
+    if (s->owner) return VLINK_E_WOULD_BLOCK;
     vlink_peer peer;
     vlink_result result = vlink_session_peer(s, &peer);
     if (result) return result;
@@ -4917,7 +4977,7 @@ vlink_result vlink_transfer_create(vlink_session *s, uint64_t total, vlink_trans
     *out = NULL;
     if (!s) return VLINK_E_INVALID_ARGUMENT;
     if (vlink_session_get_state(s) == VLINK_CLOSED) return VLINK_E_CLOSED;
-    if (s->last_state != VLINK_OPEN || s->sas_active) return VLINK_E_WOULD_BLOCK;
+    if (s->owner || s->last_state != VLINK_OPEN || s->sas_active) return VLINK_E_WOULD_BLOCK;
     return transfer_enqueue(&s->transfers, s->conn, total, out);
 }
 #endif
@@ -4934,7 +4994,7 @@ static int task_owns_bulk(const vlink_session *s) {
 const char *vlink_session_file_begin(vlink_session *session) {
     const char *err;
     if (!session) return "closed";
-    if (session->dial_deadline) return "busy";
+    if (session->dial_deadline || session->owner) return "busy";
     if (task_owns_bulk(session)) return "busy";
     err = vlink_conn_xfer_open(session->conn);
     if (err) return err;
@@ -4947,20 +5007,20 @@ uint64_t vlink_session_file_acked(vlink_session *session) {
 
 const char *vlink_session_file_write(vlink_session *session, const void *data, size_t len) {
     if (!session) return "closed";
-    if (session->dial_deadline) return "busy";
+    if (session->dial_deadline || session->owner) return "busy";
     if (task_owns_bulk(session)) return "busy";
     return vlink_conn_xfer_write(session->conn, data, len);
 }
 
 const char *vlink_session_file_end(vlink_session *session) {
     if (!session) return "closed";
-    if (session->dial_deadline) return "busy";
+    if (session->dial_deadline || session->owner) return "busy";
     if (task_owns_bulk(session)) return "busy";
     return vlink_conn_xfer_finish(session->conn);
 }
 
 size_t vlink_session_file_read(vlink_session *session, void *buf, size_t cap) {
-    if (!session) return 0;
+    if (!session || session->dedicated) return 0;
 #ifndef VLINK_OMIT_TASKS
     if (session->transfers.receiver) return 0;
 #endif
@@ -4976,7 +5036,7 @@ int vlink_session_file_eof(vlink_session *session) {
 }
 
 size_t vlink_session_file_space(vlink_session *session) {
-    return session && !session->dial_deadline && !task_owns_bulk(session)
+    return session && !session->owner && !session->dial_deadline && !task_owns_bulk(session)
         ? vlink_conn_xfer_space(session->conn) : 0;
 }
 
@@ -5228,6 +5288,7 @@ static const char *fwd_listen(vlink_node *node, vlink_session *session, vlink_li
 
 const char *vlink_forward_listen(vlink_node *node, vlink_session *session, const char *host,
                                  uint16_t port, const char *service, uint16_t *actual_port) {
+    if (session && session->owner) return "busy";
     return fwd_listen(node, session, NULL, host, port, service, actual_port);
 }
 
@@ -5291,7 +5352,7 @@ int vlink_session_shadow_json(vlink_session *session, char *buf, size_t cap) {
                     (unsigned)vlink_conn_path_srtt(session->conn, path),
                     (unsigned long long)st.packets_sent, (unsigned long long)st.packets_received,
                     (unsigned long long)st.retransmits, vlink_conn_policy_reason(session->conn),
-                    dbg.cwnd, dbg.srtt, dbg.rto, dbg.ninflight,
+                    (unsigned)dbg.cwnd, (unsigned)dbg.srtt, (unsigned)dbg.rto, dbg.ninflight,
                     (unsigned long long)dbg.fast_retx, (unsigned long long)dbg.rto_retx,
                     (unsigned long long)dbg.spurious_retx, dbg.unacked_xfer,
                     (unsigned long long)dbg.pacer_blocked, session->tcp_outlen,

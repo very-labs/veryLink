@@ -15,7 +15,7 @@ extern "C" {
  *     veryLink sessions while replacing IP/TCP + Noise with OS-kernel-authenticated IPC:
  *       * Tier 1 (5-15 us RTT): Unix Domain Socket (macOS/Linux, 0600, getpeereid/SO_PEERCRED)
  *         or Windows Named Pipe (Owner/SYSTEM SID ACL, or Low-IL + AppContainer/LPAC ACL).
- *       * Tier 2 (<1 us, zero-copy): Lock-free SPSC shared-memory ring buffer + cross-process
+ *       * Tier 2: Lock-free SPSC shared-memory ring buffer (copies in/out) + cross-process
  *         shared-memory region create/attach/close helpers (POSIX shm_open/mmap, Win32 FileMapping).
  *
  * Security boundary: Skipping Noise encryption is strictly permitted ONLY for same-host links
@@ -71,18 +71,36 @@ int vlink_ipc_poll_disconnect(const vlink_ipc_conn *conn, int timeout_ms);
 int vlink_ipc_conn_fd(const vlink_ipc_conn *conn);
 void vlink_ipc_conn_close(vlink_ipc_conn *conn);
 
+/* Optional on a fresh POSIX connection, before binding or framed I/O. The
+ * default makes no setsockopt calls. Buffer requests are advisory: inspect
+ * the actual values, which may be clamped or doubled by the kernel. Each
+ * endpoint is configured independently. Does not change message boundaries. */
+typedef enum vlink_ipc_profile {
+    VLINK_IPC_PROFILE_SYSTEM, VLINK_IPC_PROFILE_INTERACTIVE,
+    VLINK_IPC_PROFILE_MIXED, VLINK_IPC_PROFILE_BULK
+} vlink_ipc_profile;
+typedef struct vlink_ipc_tuning {
+    uint32_t requested_bytes, send_bytes, receive_bytes, chunk_bytes;
+} vlink_ipc_tuning;
+/* 0: configured; -1: invalid, unsupported, in use, or readback failed.
+ * chunk_bytes bounds each app IPC body syscall and is a suggested size for
+ * explicit outbox chunks. No implicit fragmentation of legacy messages. */
+int vlink_ipc_configure(vlink_ipc_conn *conn, vlink_ipc_profile profile, vlink_ipc_tuning *out);
+
 /* Send one framed message: `[lane(1)][msg_type(1)][len_be(4)][payload(len)]`.
  * Small frames (<= 4 KiB) are coalesced into a single syscall for minimum RTT.
- * Returns 0 on success, -2 on timeout/would-block, -1 on error/disconnect. */
+ * Returns 0 on success, -2 on timeout/would-block before any bytes were sent,
+ * or -1 on error/disconnect. Close and reconnect after -1; do not retry on that connection. */
 int vlink_ipc_send_frame(vlink_ipc_conn *conn, uint8_t lane, uint8_t msg_type,
                          const void *payload, uint32_t len, int timeout_ms);
 
 /* Receive one framed message within `timeout_ms`.
- * Returns 1 on frame received, 0 on timeout/would-block, -1 on EOF/error/oversize. */
+ * Returns 1 on frame received, 0 on timeout/would-block before any bytes were read,
+ * or -1 on EOF/error/oversize. Close and reconnect after -1. */
 int vlink_ipc_recv_frame(vlink_ipc_conn *conn, uint8_t *out_lane, uint8_t *out_msg_type,
                          void *buf, uint32_t cap, uint32_t *out_len, int timeout_ms);
 
-/* ---- Tier 2: Zero-Copy Lock-Free SPSC Shared-Memory Ring & Cross-Process Region ---- */
+/* ---- Tier 2: Lock-Free SPSC Shared-Memory Ring & Cross-Process Region ---- */
 
 typedef struct vlink_shm_ring_hdr {
     uint32_t magic;      /* Written last with release semantics: 'V','L','S','M' = 0x564C534Du */

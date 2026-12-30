@@ -41,6 +41,7 @@ typedef struct {
 typedef struct {
     vlink_service_id id;
     char ip[16], scope[272];
+    char meta_cat[32], meta_title[96], meta_desc[256];
     uint16_t port;
     int paused;
     vlink_service_lease lease;
@@ -473,6 +474,108 @@ invalid:
     return 0;
 }
 
+static void sanitize_meta_str(const char *src, size_t len, char *dst, size_t cap) {
+    size_t w = 0;
+    for (size_t i = 0; i < len && w + 1 < cap; ++i) {
+        unsigned char ch = (unsigned char)src[i];
+        if (ch < 32 || ch == 127) {
+            dst[w++] = ' ';
+        } else {
+            dst[w++] = (char)ch;
+        }
+    }
+    /* Avoid slicing a multi-byte UTF-8 codepoint at buffer cap. */
+    if (w > 0 && w + 1 == cap) {
+        while (w > 0 && (((unsigned char)dst[w - 1] & 0xC0u) == 0x80u)) --w;
+        if (w > 0 && ((unsigned char)dst[w - 1] & 0x80u)) --w;
+    }
+    dst[w] = '\0';
+}
+
+/* Minimal JSON string field extractor inside an object slice [obj, end). */
+static void extract_json_str(const char *obj, const char *end, const char *key, char *dst, size_t cap) {
+    char pat[48];
+    int pn = snprintf(pat, sizeof pat, "\"%s\"", key);
+    if (pn <= 0 || (size_t)pn >= sizeof pat) return;
+    const char *p = obj;
+    while (p < end) {
+        const char *hit = strstr(p, pat);
+        if (!hit || hit >= end) return;
+        p = hit + pn;
+        while (p < end && (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n')) ++p;
+        if (p >= end || *p != ':') continue;
+        ++p;
+        while (p < end && (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n')) ++p;
+        if (p >= end || *p != '"') return;
+        ++p;
+        const char *val = p;
+        while (p < end && *p != '"') {
+            if (*p == '\\' && p + 1 < end) p += 2;
+            else ++p;
+        }
+        if (p <= end) sanitize_meta_str(val, (size_t)(p - val), dst, cap);
+        return;
+    }
+}
+
+/* Percent-encode UTF-8 metadata into strict printable ASCII (33..126) for vlink_directory replies. */
+static void pct_encode_ascii(const char *src, char *dst, size_t cap) {
+    static const char hex[] = "0123456789ABCDEF";
+    size_t w = 0;
+    for (size_t i = 0; src[i]; ++i) {
+        unsigned char c = (unsigned char)src[i];
+        int safe = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') ||
+                   (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.' || c == '~';
+        if (safe) {
+            if (w + 1 >= cap) break;
+            dst[w++] = (char)c;
+        } else {
+            if (w + 3 >= cap) break;
+            dst[w++] = '%';
+            dst[w++] = hex[c >> 4];
+            dst[w++] = hex[c & 0x0fu];
+        }
+    }
+    dst[w] = '\0';
+}
+
+/* Open optional sidecar `<services_path>.meta.json` BEFORE chdir(identity_home). */
+static FILE *open_meta_file(const char *services_path) {
+    if (!services_path || !*services_path) return NULL;
+    char mpath[512];
+    int mn = snprintf(mpath, sizeof mpath, "%s.meta.json", services_path);
+    if (mn <= 0 || (size_t)mn >= sizeof mpath) return NULL;
+    return fopen(mpath, "rb");
+}
+
+static void load_meta_fp(FILE *fp) {
+    if (!fp) return;
+    if (fseek(fp, 0, SEEK_END) != 0) { fclose(fp); return; }
+    long sz = ftell(fp);
+    if (sz <= 0 || sz > 65536) { fclose(fp); return; }
+    rewind(fp);
+    char *buf = malloc((size_t)sz + 1);
+    if (!buf) { fclose(fp); return; }
+    size_t got = fread(buf, 1, (size_t)sz, fp);
+    fclose(fp);
+    buf[got] = '\0';
+    for (size_t i = 0; i < gw.count; ++i) {
+        char pat[96];
+        int pn = snprintf(pat, sizeof pat, "\"%s\"", gw.services[i].id.name);
+        if (pn <= 0 || (size_t)pn >= sizeof pat) continue;
+        const char *hit = strstr(buf, pat);
+        if (!hit) continue;
+        const char *brace = strchr(hit + pn, '{');
+        if (!brace) continue;
+        const char *close_b = strchr(brace + 1, '}');
+        if (!close_b) continue;
+        extract_json_str(brace + 1, close_b, "category", gw.services[i].meta_cat, sizeof gw.services[i].meta_cat);
+        extract_json_str(brace + 1, close_b, "title", gw.services[i].meta_title, sizeof gw.services[i].meta_title);
+        extract_json_str(brace + 1, close_b, "description", gw.services[i].meta_desc, sizeof gw.services[i].meta_desc);
+    }
+    free(buf);
+}
+
 static int random_bytes(void *out, size_t len) {
     static int urandom_fd = -1;
     if (urandom_fd < 0) urandom_fd = open("/dev/urandom", O_RDONLY | O_CLOEXEC);
@@ -827,6 +930,34 @@ static void handle(client *c, char *line) {
     if (n == 2 && !strcmp(p[0], "LIST")) {
         unsigned cursor = number(p[1], MAX_SERVICES + 1);
         if (cursor) list_visible(c, cursor);
+        return;
+    }
+    if (n == 2 && !strcmp(p[0], "META")) {
+        service *s = lookup(p[1]);
+        if (!s) return;
+        /* Enforce identical visibility ACL as LIST/STATUS: never leak service descriptions to unauthorized peers. */
+        int can_read = is_admin(c->key) || is_operator(c->key) || !strcmp(s->id.publisher, c->key) ||
+                       (!subject_expired(c->key) && grants_has(gw.db, s->scope, c->key, 0));
+        if (!can_read) return;
+        if (!s->meta_title[0] && !s->meta_desc[0]) {
+            strcpy(c->output, "END");
+            return;
+        }
+        char safe_cat[32];
+        size_t cw = 0;
+        for (size_t i = 0; s->meta_cat[i] && cw + 1 < sizeof safe_cat; ++i) {
+            unsigned char ch = (unsigned char)s->meta_cat[i];
+            if ((ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') || (ch >= '0' && ch <= '9') || ch == '_' || ch == '-') {
+                safe_cat[cw++] = (char)ch;
+            }
+        }
+        safe_cat[cw] = '\0';
+        const char *cat = safe_cat[0] ? safe_cat : "-";
+        char enc_t[288], enc_d[512];
+        pct_encode_ascii(s->meta_title[0] ? s->meta_title : s->id.name, enc_t, sizeof enc_t);
+        pct_encode_ascii(s->meta_desc[0] ? s->meta_desc : "-", enc_d, sizeof enc_d);
+        int wn = snprintf(c->output, MAX_REPLY, "OK %s %s %s", cat, enc_t, enc_d);
+        if (wn <= 0 || (size_t)wn >= MAX_REPLY) strcpy(c->output, "END");
         return;
     }
     if (n == 1 && !strcmp(p[0], "DIRECT")) {
@@ -1379,7 +1510,9 @@ int main(int argc, char **argv) {
     umask(0077);
     struct stat st;
     FILE *fp = fopen(argv[5], "r");
+    FILE *mfp = fp ? open_meta_file(argv[5]) : NULL;
     if (!fp || chdir(argv[1]) || stat(".", &st) || st.st_uid != geteuid() || (st.st_mode & 077)) {
+        if (mfp) fclose(mfp);
         fprintf(stderr, "require private identity directory and readable policy\n");
         return 2;
     }
@@ -1432,6 +1565,8 @@ int main(int argc, char **argv) {
 #endif
     int ready = load(fp, argv[2]);
     fclose(fp);
+    if (ready) load_meta_fp(mfp);
+    else if (mfp) fclose(mfp);
 #ifdef VLINKD_NAMED
     for (int idx = 7; ready && idx < argc; idx += 6) {
         ready = configure_relay(argv + idx + 1);

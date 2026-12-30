@@ -210,6 +210,7 @@ int vlink_conn_tick(vlink_conn *c, uint64_t now_ms, vlink_write_fn write, void *
 int vlink_conn_timeout_ms(const vlink_conn *c, uint64_t now_ms);
 
 void vlink_conn_get_stats(const vlink_conn *c, vlink_stats *out);
+int vl_conn_control_drained(const vlink_conn *c);
 
 /* Empty string while the connection is alive. */
 const char *vlink_conn_close_reason(const vlink_conn *c);

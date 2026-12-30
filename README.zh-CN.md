@@ -91,6 +91,7 @@
 | 领域 | 路径 | 说明 |
 |---|---|---|
 | **传输核心** | `include/vlink/`, `src/core/`, `src/crypto/`, `src/identity/` | `libvlink_core`：Noise XXpsk3、SACK/RTO/Pacing、BBRv2/SSCP、FEC、DRR 多路复用、动态 BDP、`VLCAPS`、`VLDRAIN`、`low_memory_profile`、`vlink_shortcode` |
+| **应用会话与核心设计** | [接入指南](modules/app_session/README.md) · [宿主驱动](modules/app_session/include/vlink_app_driver.h) · [重写验收](modules/app_session/VALIDATION.md) · [配置实测](modules/app_session/OPTIMIZATION.md) · [C 核心设计](wiki/C-Core-Redesign.zh-CN.md) | 用值句柄统一授权、背压、就绪和截止时间。加密连接与显式同 UID 本地 IPC 共用会话状态机，不混用身份证据。 |
 | **网关/中继/组网守护进程** | `tools/{vlinkd,vlink_relay,vlink_ctrl,vlink_mesh,vlink_ctl,vlink_access}.c`, `tools/gateway/` | 多上行 ACL 网关（`roles_v2`、`SHORTCODE`/`CLAIM_CODE`、`SDK_HANDOFF`）、纯 TCP 热备中继（`SIGHUP` 热重载）、SQLite WAL 联邦控制面（`vlink-ctrl`）、多线程用户态 SOCKS5 与 UDP 桥接守护进程（`vlink-mesh`） |
 | **解耦 C11 模块** | `modules/{bbr,carrier,cookie,ext,handoff,lan_group,local_ipc,media,mesh_ctrl,mesh_socks,multipath,path_race,phys_if,relay,rt_input,shortcode,sync,udp_fwd}/` | 18 个独立零 OS 泄漏静态库（`-Wall -Wextra -Werror -Wshadow`），覆盖拥塞控制、多路径绑定、同机 IPC、媒体策略、联邦组网/SOCKS5、UDP 转发与实时同步 |
 | **浏览器 / Node.js SDK** | `bindings/web/` | 零依赖 `@verylink/web` ESM SDK（`Noise_XXpsk3`、`WebSocketCarrier`、`WebRtcDataChannelCarrier`、`VeryLinkFetchBridge` Service Worker） |

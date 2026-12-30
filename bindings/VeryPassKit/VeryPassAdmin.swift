@@ -18,10 +18,52 @@ public struct VeryPassAdminTarget: Codable, Hashable, Sendable {
     }
 }
 
+public struct VeryPassServiceMeta: Codable, Hashable, Sendable {
+    public let title: String
+    public let description: String
+    public let category: String?
+    public let `protocol`: String?
+
+    public init(title: String, description: String, category: String? = nil, protocol proto: String? = nil) {
+        self.title = title
+        self.description = description
+        self.category = category
+        self.`protocol` = proto
+    }
+}
+
 public struct VeryPassServiceInfo: Identifiable, Hashable, Sendable {
     public var id: String { service }
     public let service: String
     public let publisher: String
+    public let title: String?
+    public let summary: String?
+    public let category: String?
+
+    public init(
+        service: String,
+        publisher: String,
+        title: String? = nil,
+        summary: String? = nil,
+        category: String? = nil
+    ) {
+        self.service = service
+        self.publisher = publisher
+        self.title = title
+        self.summary = summary
+        self.category = category
+    }
+
+    public func applying(_ meta: VeryPassServiceMeta?) -> VeryPassServiceInfo {
+        guard let meta else { return self }
+        return VeryPassServiceInfo(
+            service: service,
+            publisher: publisher,
+            title: meta.title,
+            summary: meta.description,
+            category: meta.category
+        )
+    }
 }
 
 public struct VeryPassServiceStatus: Hashable, Sendable {
@@ -223,6 +265,28 @@ public final class VeryPassAdminClient: Sendable {
             }
             let paused = parts.count >= 4 && parts[3] == "PAUSED"
             out[svc] = VeryPassServiceStatus(service: svc, publisher: parts[1], leaseRemainingMS: ttl, isPaused: paused)
+        }
+        return out
+    }
+
+    /// Fetch optional human-readable titles, descriptions, and categories for multiple services in ONE handshake.
+    /// Gracefully returns empty entries when talking to older vlinkd daemons without META support.
+    public func serviceMetas(_ services: [String]) async throws -> [String: VeryPassServiceMeta] {
+        if services.isEmpty { return [:] }
+        let valid = try services.map { try Self.validateService($0) }
+        let cmds = valid.map { "META \($0)" }
+        let lines = try await batchExchange(cmds, stopOnEnd: false)
+        var out: [String: VeryPassServiceMeta] = [:]
+        for (svc, line) in zip(valid, lines) {
+            let parts = line.split(separator: " ", maxSplits: 3, omittingEmptySubsequences: true).map(String.init)
+            guard parts.count >= 4, parts[0] == "OK" else { continue }
+            let cat = (parts[1].isEmpty || parts[1] == "-") ? nil : parts[1]
+            let title = parts[2].removingPercentEncoding ?? parts[2]
+            let rawDesc = parts[3].removingPercentEncoding ?? parts[3]
+            let desc = (rawDesc == "-") ? "" : rawDesc
+            if !title.isEmpty || !desc.isEmpty {
+                out[svc] = VeryPassServiceMeta(title: title.isEmpty ? svc : title, description: desc, category: cat)
+            }
         }
         return out
     }
@@ -682,14 +746,22 @@ public final class VeryPassAdminClient: Sendable {
                 if let allRelays = try? await listRelays(), !allRelays.isEmpty { relays = allRelays }
             }
 
-            let matrix = VeryPassAccessMatrix(services: svcs, grantsByService: grantsMap, deviceLabels: deviceLabels)
+            let metas = (try? await serviceMetas(svcs.map(\.service))) ?? [:]
+            let enriched = svcs.map { $0.applying(metas[$0.service]) }
+            let matrix = VeryPassAccessMatrix(services: enriched, grantsByService: grantsMap, deviceLabels: deviceLabels)
             return VeryPassDashboard(matrix: matrix, statuses: statuses, relays: relays)
         }
         if first == "BUSY" { throw VeryPassAdminError.busy }
 
         // Fallback for older vlinkd without SUMMARY
-        let matrix = try await VeryPassAccessMatrix.load(using: self, deviceLabels: deviceLabels)
-        let statuses = (try? await serviceStatuses(matrix.services.map(\.service))) ?? [:]
+        let rawMatrix = try await VeryPassAccessMatrix.load(using: self, deviceLabels: deviceLabels)
+        let statuses = (try? await serviceStatuses(rawMatrix.services.map(\.service))) ?? [:]
+        let metas = (try? await serviceMetas(rawMatrix.services.map(\.service))) ?? [:]
+        let matrix = VeryPassAccessMatrix(
+            services: rawMatrix.services.map { $0.applying(metas[$0.service]) },
+            grantsByService: rawMatrix.grantsByService,
+            deviceLabels: deviceLabels
+        )
         let relays = (try? await listRelays()) ?? []
         return VeryPassDashboard(matrix: matrix, statuses: statuses, relays: relays)
     }

@@ -5,6 +5,7 @@
 #include "vlink_handoff.h"
 #include "vlink_lan_group.h"
 #include "vlink_local_ipc.h"
+#include "vlink_ipc_outbox.h"
 #include "vlink_media_strategy.h"
 #include "vlink_mesh_ctrl.h"
 #include "vlink_bbr.h"
@@ -18,6 +19,7 @@
 #include "vlink_rt_input.h"
 #include "vlink/path/policy.h"
 #include "vlink_relay/ctl.h"
+#include "vlink_relay/endpoint_probe.h"
 #include "vlink_relay/mesh.h"
 #include "vlink_relay/probe.h"
 #include "vlink_relay/punch.h"
@@ -28,6 +30,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include <arpa/inet.h>
+#include <netinet/in.h>
+#include <pthread.h>
+#include <sys/socket.h>
 
 #define CHECK(cond) do { \
     if (!(cond)) { \
@@ -671,9 +677,66 @@ static void test_local_ipc_module(void) {
 
     /* Bounded timeout returns 0 cleanly without blocking forever (critical for IME hosts) */
     CHECK(vlink_ipc_recv_frame(acc, &rlane, &rtype, rbuf, sizeof rbuf, &rlen, 2) == 0);
+    CHECK(vlink_ipc_send_frame(cli, 1, 2, "ok", 2, 50) == 0);
+    CHECK(vlink_ipc_recv_frame(acc, &rlane, &rtype, rbuf, sizeof rbuf, &rlen, 50) == 1 && rlen == 2);
+
+    vlink_ipc_outbox *q = vlink_ipc_outbox_create(cli, 96, 256);
+    CHECK(q && vlink_ipc_outbox_enqueue(q, 1, 5, 1, NULL, 0) == -1);
+    CHECK(vlink_ipc_outbox_enqueue(q, 3, 9, 1, NULL, 0) == 0);
+    char owned[4] = "one";
+    CHECK(vlink_ipc_outbox_enqueue(q, 3, 9, 2, owned, 3) == 0);
+    owned[0] = 'X';
+    for (int i = 0; i < 32 && vlink_ipc_outbox_writable(q, 3, 0); ++i)
+        CHECK(vlink_ipc_outbox_enqueue(q, 3, 9, 1, NULL, 0) == 0);
+    CHECK(vlink_ipc_outbox_enqueue(q, 3, 9, 1, NULL, 0) == -2 && vlink_ipc_outbox_bytes(q, 3) <= 256);
+    vlink_ipc_outbox_pause_bulk(q, 1);
+    CHECK(vlink_ipc_outbox_enqueue(q, 1, 7, 0, "stop", 4) == 0);
+    CHECK(vlink_ipc_outbox_step(q, 50) == 1 && vlink_ipc_outbox_step(q, 50) == 0);
+    CHECK(vlink_ipc_recv_frame(acc, &rlane, &rtype, rbuf, sizeof rbuf, &rlen, 50) == 1);
+    CHECK(rlane == 1 && rtype == 7 && rlen == 4 && !memcmp(rbuf, "stop", 4));
+    CHECK(vlink_ipc_outbox_cancel(q, 1) > 1 && vlink_ipc_outbox_cancel(q, 1) == 0);
+    vlink_ipc_outbox_pause_bulk(q, 0);
+    CHECK(vlink_ipc_outbox_writable(q, 3, 1) && vlink_ipc_outbox_step(q, 50) == 1);
+    CHECK(vlink_ipc_recv_frame(acc, &rlane, &rtype, rbuf, sizeof rbuf, &rlen, 50) == 1);
+    CHECK(rlane == 3 && rlen == 3 && !memcmp(rbuf, "one", 3));
+    CHECK(!vlink_ipc_outbox_bytes(q, 1) && !vlink_ipc_outbox_bytes(q, 3));
+    vlink_ipc_outbox_destroy(q);
 
     vlink_ipc_conn_close(cli);
     CHECK(vlink_ipc_poll_disconnect(acc, 100) == 1); /* Instant disconnect detection! */
+    vlink_ipc_conn_close(acc);
+
+    /* A timeout after a partial header or body cannot be retried on the stream. */
+    const uint8_t partial[] = {1, 2, 0, 0, 0, 2, 'a'};
+    const size_t partial_sizes[] = {3, sizeof partial};
+    for (size_t i = 0; i < sizeof partial_sizes / sizeof partial_sizes[0]; ++i) {
+        cli = acc = NULL;
+        CHECK(vlink_ipc_connect(sock_path, VLINK_IPC_SAME_UID_ONLY, 200, &cli) == 0);
+        CHECK(vlink_ipc_accept(srv, 200, &acc) == 1);
+        CHECK(write(vlink_ipc_conn_fd(cli), partial, partial_sizes[i]) == (ssize_t)partial_sizes[i]);
+        CHECK(vlink_ipc_recv_frame(acc, &rlane, &rtype, rbuf, sizeof rbuf, &rlen, 10) == -1);
+        CHECK(vlink_ipc_send_frame(cli, 1, 2, "ok", 2, 50) == 0);
+        CHECK(vlink_ipc_recv_frame(acc, &rlane, &rtype, rbuf, sizeof rbuf, &rlen, 50) == -1);
+        CHECK(vlink_ipc_send_frame(acc, 1, 2, "ok", 2, 50) == -1);
+        vlink_ipc_conn_close(cli);
+        vlink_ipc_conn_close(acc);
+    }
+
+    /* Force a partial write with a frame larger than the socket send buffer. */
+    cli = acc = NULL;
+    CHECK(vlink_ipc_connect(sock_path, VLINK_IPC_SAME_UID_ONLY, 200, &cli) == 0);
+    CHECK(vlink_ipc_accept(srv, 200, &acc) == 1);
+    int sndbuf = 4096;
+    CHECK(setsockopt(vlink_ipc_conn_fd(cli), SOL_SOCKET, SO_SNDBUF, &sndbuf, sizeof sndbuf) == 0);
+    const uint32_t large_len = 128u * 1024u;
+    uint8_t *large = (uint8_t *)calloc(1, large_len);
+    CHECK(large != NULL);
+    CHECK(vlink_ipc_send_frame(cli, 1, 2, large, large_len, 10) == -1);
+    CHECK(vlink_ipc_poll_disconnect(acc, 0) == 2);
+    CHECK(vlink_ipc_send_frame(cli, 1, 2, "ok", 2, 50) == -1);
+    CHECK(vlink_ipc_recv_frame(cli, &rlane, &rtype, rbuf, sizeof rbuf, &rlen, 0) == -1);
+    free(large);
+    vlink_ipc_conn_close(cli);
     vlink_ipc_conn_close(acc);
     vlink_ipc_server_close(srv);
 
@@ -1061,7 +1124,23 @@ static void test_multipath_bonding_module(void) {
     vlink_mp_remove_path(&mp, 1);
     CHECK(vlink_mp_select(&mp, 65536, ids, 4) == 1 && ids[0] == 2);
 
-    printf("[PASS] test_multipath_bonding_module (epoch hysteresis, cross-tier failover, 256-pkt dedup, ECF_STREAM BLEST guard)\n");
+    /* 4. 8-path capacity + runtime vlink_mp_configure + size-aware routing (4KB -> low-RTT, 2MB -> high-BW) */
+    vlink_mp_init(&mp, VLINK_MP_ECF_STREAM);
+    vlink_mp_configure(&mp, 200u, 300u, 3u);
+    CHECK(mp.max_loss_permille == 200u && mp.failover_rtt_ms == 300u && mp.promote_threshold == 3u);
+    /* Register 8 distinct lanes (e.g. direct + ali-cn + aws2 + la + 4 crawler workers) */
+    CHECK(vlink_mp_update_path(&mp, 1, 2, 1, 25, 0, 500000ULL) == 0);      /* ali-cn: 25ms, 500KB/s */
+    CHECK(vlink_mp_update_path(&mp, 2, 2, 1, 80, 0, 10000000ULL) == 0);    /* aws2:   80ms, 10MB/s */
+    for (uint32_t pid = 3; pid <= 8; ++pid) {
+        CHECK(vlink_mp_update_path(&mp, pid, 3, 1, 150 + pid * 10, 0, 2000000ULL) == 0);
+    }
+    CHECK(vlink_mp_update_path(&mp, 9, 3, 1, 10, 0, 1000000ULL) == -1);    /* 9th lane rejected cleanly */
+    /* Small 4KB API request finishes faster on 25ms ali-cn (25 + 8 = 33ms < 80ms) */
+    CHECK(vlink_mp_select(&mp, 4096, ids, VLINK_MP_MAX_PATHS) == 1 && ids[0] == 1);
+    /* Large 2MB media segment finishes faster on 10MB/s aws2 (80 + 200 = 280ms << 25 + 4000ms) */
+    CHECK(vlink_mp_select(&mp, 2u * 1024u * 1024u, ids, VLINK_MP_MAX_PATHS) == 1 && ids[0] == 2);
+
+    printf("[PASS] test_multipath_bonding_module (8-path, vlink_mp_configure, size-aware ECF_STREAM, epoch hysteresis, 256-pkt dedup)\n");
 }
 
 typedef struct {
@@ -1188,11 +1267,107 @@ _Static_assert(sizeof(vlink_media_frame_meta) == 40, "vlink_media_frame_meta ABI
 _Static_assert(sizeof(vlink_input_guard) == 40, "vlink_input_guard ABI size");
 _Static_assert(sizeof(vlink_rt_pointer) == 32, "vlink_rt_pointer ABI size");
 
+static void *stun_echo_thread(void *arg) {
+    int fd = *(int *)arg;
+    uint8_t buf[64];
+    struct sockaddr_in cli;
+    socklen_t clen = sizeof cli;
+    ssize_t n = recvfrom(fd, buf, sizeof buf, 0, (struct sockaddr *)&cli, &clen);
+    if (n == 20 && buf[0] == 0x00u && buf[1] == 0x01u) {
+        uint8_t resp[20];
+        resp[0] = 0x01u; resp[1] = 0x01u;
+        resp[2] = 0x00u; resp[3] = 0x00u;
+        memcpy(resp + 4, buf + 4, 16u);
+        (void)sendto(fd, resp, sizeof resp, 0, (struct sockaddr *)&cli, clen);
+    }
+    return NULL;
+}
+
+static void test_endpoint_probe_module(void) {
+    /* 1. Pure cross-platform validators */
+    CHECK(vlink_ep_is_private_lan_ipv4("10.0.0.1") == 1);
+    CHECK(vlink_ep_is_private_lan_ipv4("172.16.5.9") == 1);
+    CHECK(vlink_ep_is_private_lan_ipv4("192.168.1.42") == 1);
+    CHECK(vlink_ep_is_private_lan_ipv4("127.0.0.1") == 1);
+    CHECK(vlink_ep_is_private_lan_ipv4("198.18.0.1") == 0);   /* Fake-IP rejected */
+    CHECK(vlink_ep_is_private_lan_ipv4("203.0.113.10") == 0); /* TEST-NET-3 is not private */
+    CHECK(vlink_ep_is_private_lan_ipv4("010.0.0.1") == 0);    /* Leading zero rejected */
+    CHECK(vlink_ep_is_private_lan_ipv4("192.168.1.256") == 0);
+
+    CHECK(vlink_ep_is_safe_host("nas.local") == 1);
+    CHECK(vlink_ep_is_safe_host("relay-01.example.net") == 1);
+    CHECK(vlink_ep_is_safe_host("") == 0);
+    CHECK(vlink_ep_is_safe_host("bad host") == 0);
+    CHECK(vlink_ep_is_safe_host("bad/path") == 0);
+
+    CHECK(vlink_ep_is_valid_pin("042918") == 1);
+    CHECK(vlink_ep_is_valid_pin("12345") == 0);
+    CHECK(vlink_ep_is_valid_pin("1234567") == 0);
+    CHECK(vlink_ep_is_valid_pin("12a456") == 0);
+
+    /* 2. STUN Binding Request/Response validation */
+    const uint8_t txid[12] = {1,2,3,4,5,6,7,8,9,10,11,12};
+    uint8_t req[20], resp[20], bad_txid[12] = {0};
+    CHECK(vlink_ep_probe_build_stun_req(req, txid) == 0);
+    CHECK(req[0] == 0x00u && req[1] == 0x01u);
+    memcpy(resp, req, 20u);
+    resp[0] = 0x01u; resp[1] = 0x01u;
+    CHECK(vlink_ep_probe_validate_stun_resp(resp, sizeof resp, txid) == 1);
+    CHECK(vlink_ep_probe_validate_stun_resp(resp, sizeof resp, bad_txid) == 0);
+    CHECK(vlink_ep_probe_validate_stun_resp(resp, 19u, txid) == 0);
+    resp[2] = 0x00u; resp[3] = 0x04u; /* length mismatch */
+    CHECK(vlink_ep_probe_validate_stun_resp(resp, sizeof resp, txid) == 0);
+
+    /* 3. Invalid host/port returns unreachable with trusted == 0 */
+    vlink_ep_probe_result r;
+    CHECK(vlink_ep_probe_host("", 17033, 500, &r) == 0 && r.kind == VLINK_EP_PROBE_UNREACHABLE && r.trusted == 0);
+    CHECK(vlink_ep_probe_host("127.0.0.1", 0, 500, &r) == 0 && r.kind == VLINK_EP_PROBE_UNREACHABLE && r.trusted == 0);
+    CHECK(vlink_ep_probe_host("127.0.0.1", 17033, 500, NULL) == -1);
+
+    /* 4. Loopback TCP reachability check -> TCP_REACHABLE, trusted == 0 */
+    int lfd = socket(AF_INET, SOCK_STREAM, 0);
+    CHECK(lfd >= 0);
+    struct sockaddr_in addr;
+    memset(&addr, 0, sizeof addr);
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    addr.sin_port = 0;
+    CHECK(bind(lfd, (struct sockaddr *)&addr, sizeof addr) == 0);
+    CHECK(listen(lfd, 2) == 0);
+    socklen_t alen = sizeof addr;
+    CHECK(getsockname(lfd, (struct sockaddr *)&addr, &alen) == 0);
+    uint16_t tcp_port = ntohs(addr.sin_port);
+    CHECK(vlink_ep_probe_host("127.0.0.1", tcp_port, 500, &r) == 0);
+    CHECK(r.kind == VLINK_EP_PROBE_TCP_REACHABLE && r.trusted == 0);
+    close(lfd);
+
+    /* 5. Loopback STUN responder check -> STUN_SERVER, trusted == 0 */
+    int ufd = socket(AF_INET, SOCK_DGRAM, 0);
+    CHECK(ufd >= 0);
+    memset(&addr, 0, sizeof addr);
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+    addr.sin_port = 0;
+    CHECK(bind(ufd, (struct sockaddr *)&addr, sizeof addr) == 0);
+    alen = sizeof addr;
+    CHECK(getsockname(ufd, (struct sockaddr *)&addr, &alen) == 0);
+    uint16_t udp_port = ntohs(addr.sin_port);
+    pthread_t th;
+    CHECK(pthread_create(&th, NULL, stun_echo_thread, &ufd) == 0);
+    CHECK(vlink_ep_probe_host("127.0.0.1", udp_port, 500, &r) == 0);
+    CHECK(r.kind == VLINK_EP_PROBE_STUN_SERVER && r.trusted == 0);
+    pthread_join(th, NULL);
+    close(ufd);
+
+    printf("[PASS] test_endpoint_probe_module (validators + STUN + TCP/STUN loopback, trusted==0)\n");
+}
+
 int main(void) {
     test_phys_if_module();
     test_usbmux_module();
     test_win_amds_module();
     test_relay_probe_module();
+    test_endpoint_probe_module();
     test_relay_punch_module();
     test_relay_ctl_module();
     test_relay_mesh_module();

@@ -13,6 +13,7 @@ void vlink_mp_init(vlink_mp_scheduler *mp, vlink_mp_mode mode) {
     mp->promote_cand_idx = -1;
     mp->max_loss_permille = 150u;
     mp->failover_rtt_ms = 400u;
+    mp->promote_threshold = 2u;
 }
 
 void vlink_mp_set_mode(vlink_mp_scheduler *mp, vlink_mp_mode mode) {
@@ -23,6 +24,22 @@ void vlink_mp_set_mode(vlink_mp_scheduler *mp, vlink_mp_mode mode) {
     mp->promote_cand_idx = -1;
     mp->promote_wins = 0;
     mp->promote_watch_cur = 0;
+}
+
+void vlink_mp_configure(vlink_mp_scheduler *mp,
+                        uint32_t max_loss_permille,
+                        uint32_t failover_rtt_ms,
+                        uint8_t promote_threshold) {
+    if (!mp) return;
+    if (max_loss_permille > 0u) {
+        mp->max_loss_permille = (max_loss_permille > 1000u) ? 1000u : max_loss_permille;
+    }
+    if (failover_rtt_ms > 0u) {
+        mp->failover_rtt_ms = (failover_rtt_ms < 10u) ? 10u : failover_rtt_ms;
+    }
+    if (promote_threshold > 0u) {
+        mp->promote_threshold = (promote_threshold > 16u) ? 16u : promote_threshold;
+    }
 }
 
 static int find_path_idx(const vlink_mp_scheduler *mp, uint32_t path_id) {
@@ -183,7 +200,8 @@ int vlink_mp_select(vlink_mp_scheduler *mp, uint64_t est_bytes,
                         mp->last_promote_gen = watched_gen;
                     }
                 }
-                if (mp->promote_wins >= 2u) {
+                uint8_t need = mp->promote_threshold ? mp->promote_threshold : 2u;
+                if (mp->promote_wins >= need) {
                     mp->primary_idx = best;
                     mp->promote_cand_idx = -1;
                     mp->promote_wins = 0;

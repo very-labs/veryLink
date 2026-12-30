@@ -86,6 +86,23 @@ int vp_forwarder_active_streams(const vp_forwarder *fwd);
 uint16_t vp_forwarder_port(const vp_forwarder *fwd);
 uint16_t vp_forwarder_bulk_port(const vp_forwarder *fwd);
 
+/* Shared cross-platform validation & untrusted endpoint probe wrappers
+ * (delegating directly to libvlink_service / vlink_relay_probe C11 helpers). */
+int vp_is_valid_key_hex(const char *id);
+int vp_is_private_lan_ipv4(const char *host);
+int vp_is_safe_host(const char *host);
+int vp_is_valid_pin(const char *pin);
+
+int vp_ep_build_stun_req(uint8_t out[20], const uint8_t txid[12]);
+int vp_ep_validate_stun_resp(const uint8_t *buf, unsigned long len,
+                             const uint8_t expected_txid[12]);
+/* Probe a bare host:port with clamped timeout (200..5000 ms).
+ * out_kind: 0=unreachable, 1=stunServer, 2=tcpReachable.
+ * out_trusted is ALWAYS 0. Returns 0 on success, -1 on invalid output pointers. */
+int vp_ep_probe_host(const char *host, uint16_t port, uint32_t timeout_ms,
+                     int *out_kind, uint32_t *out_rtt_ms, int *out_trusted,
+                     char *out_note, unsigned long note_cap);
+
 #ifdef __cplusplus
 }
 #endif

@@ -411,6 +411,10 @@ static void sbuf_consume(vlink_conn *c, uint64_t new_base) {
 
 static uint64_t queued_end(const vlink_conn *c) { return c->sbase + c->slen; }
 
+/* A local close suppresses the ordinary ACK path. Give the peer's last
+ * control frame an ACK before the application releases its lease. */
+int vl_conn_control_drained(const vlink_conn *c) { return !c->slen && !c->ack_pending; }
+
 static const uint8_t *sbuf_at_x(const vlink_conn *c, uint64_t off) {
     if (!c->xsbuf) return NULL;
     if (off < c->xsbase || off >= c->xsbase + c->xslen) return NULL;
@@ -3634,7 +3638,7 @@ int vlink_conn_tick(vlink_conn *c, uint64_t now, vlink_write_fn write, void *ctx
                         "vlink: policy now=%llu win_at=%llu cur=%d rel=%d npaths=%d sent=%u "
                         "acked=%u lost=%u marked=%llu ok0=%llu probe0=%llu backoff0=%llu val0=%d\n",
                         (unsigned long long)now, (unsigned long long)c->win_at, cur, rel, c->npaths,
-                        c->win_sent[cur], c->win_acked[cur], c->win_lost[cur],
+                        (unsigned)c->win_sent[cur], (unsigned)c->win_acked[cur], (unsigned)c->win_lost[cur],
                         (unsigned long long)c->dbg_marked,
                         (unsigned long long)c->path_ok_at[0],
                         (unsigned long long)c->path_probe_at[0],

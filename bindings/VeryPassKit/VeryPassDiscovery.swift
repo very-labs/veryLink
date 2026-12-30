@@ -1,5 +1,6 @@
 import Foundation
 import Network
+import VeryPassBridge
 
 /// A local `vlinkd` gateway discovered on LAN (via Bonjour `_verylink._tcp` or host probe).
 public struct VeryPassDiscoveredGateway: Identifiable, Hashable, Sendable {
@@ -166,10 +167,8 @@ public final class VeryPassDiscovery: ObservableObject {
     }
 
     private static func isSafeHost(_ h: String) -> Bool {
-        guard !h.isEmpty, h.utf8.count <= 64 else { return false }
-        return h.utf8.allSatisfy { b in
-            (48...57).contains(b) || (65...90).contains(b) || (97...122).contains(b) || b == 46 || b == 45
-        }
+        guard !h.utf8.contains(0) else { return false }
+        return h.withCString { vp_is_safe_host($0) == 1 }
     }
 
     private final class ProbeGate: @unchecked Sendable {

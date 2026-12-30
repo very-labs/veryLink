@@ -1,0 +1,5 @@
+version: "0.1.0"
+description: "veryLink trimmed C11 encrypted transport SDK component for ESP-IDF v5.x"
+url: "https://github.com/very-labs/veryLink"
+dependencies:
+  idf: ">=5.0"
