@@ -1,0 +1,544 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		0871C7FB94A09E847192F6FE /* GatewayAuthSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3B98ED46BB9993431C20FEA3 /* GatewayAuthSheet.swift */; };
+		14A93ECCF784F5589A4E76F4 /* SwiftTerm in Frameworks */ = {isa = PBXBuildFile; productRef = 97E09378F4FB5F542CB8F835 /* SwiftTerm */; };
+		35BCC19516C32D857A4595E5 /* Citadel in Frameworks */ = {isa = PBXBuildFile; productRef = 269A0087024FC53B7D54CF04 /* Citadel */; };
+		55F0B3BA4D1F07A4EACA7590 /* TerminalScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 195304EFC67D2DAA2D8EA8C5 /* TerminalScreen.swift */; };
+		5F55B88ABAEF9FC68C9B9AD3 /* SSHTerminalSession.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A66D1D30D1341FF6C801ACC /* SSHTerminalSession.swift */; };
+		740B433BBB827104BA1C04A0 /* VeryLinkTunnelBridge.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6297557239F3ADC203B4DAE6 /* VeryLinkTunnelBridge.swift */; };
+		99DD1565A81481DED47398E5 /* KeyManagerSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = A88EB6CE5769A4E58B0A4307 /* KeyManagerSheet.swift */; };
+		A27309E5000592A0A4918F70 /* HostStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2069F4CEE5375BE14E17FAA5 /* HostStore.swift */; };
+		ABBDA2F01DDF6C18C7930761 /* VeryPassEnrollSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9CA58E5B2A5C9D26180D3138 /* VeryPassEnrollSheet.swift */; };
+		B14B1338B043EE0F10FEBD5A /* VerySSHTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 79E1CFCFDB1286524BBF6C87 /* VerySSHTests.swift */; };
+		C72D52411FB457073CC50BD4 /* VerySSHApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = F881BB82ACFC5A28E1C365A9 /* VerySSHApp.swift */; };
+		D0634FA32602B96EDA84FDB6 /* SSHHostProfile.swift in Sources */ = {isa = PBXBuildFile; fileRef = D1C71365951F818FEE761E1B /* SSHHostProfile.swift */; };
+		E799FC38B9AB6D8812535025 /* SSHKeyStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = BA7E117BF5FC907D27FE26D7 /* SSHKeyStore.swift */; };
+		E8DA53C60E3777150B3675C9 /* TerminalKeyMapper.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6E3B96CEB2DCEB2E981019FE /* TerminalKeyMapper.swift */; };
+		EE405F8141D015B5D772B010 /* HostEditorSheet.swift in Sources */ = {isa = PBXBuildFile; fileRef = 47A542995579B511A01244D2 /* HostEditorSheet.swift */; };
+		F02946B9D2EDCAC5963AC18A /* VeryPass in Frameworks */ = {isa = PBXBuildFile; productRef = FA1BEFE63F7B72E9056134FD /* VeryPass */; };
+		F04C553ED916A564C6E10A8E /* HostListView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4D131535E81D06B400616FFE /* HostListView.swift */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		E6E9306AC5C68EFA584CEF52 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = E5EC29B2C8C10D941A7E021B /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = BAE1D7B17957960A3E796F5C;
+			remoteInfo = VerySSH;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXFileReference section */
+		019F1CC039B1E8DC831C90F9 /* veryLink */ = {isa = PBXFileReference; lastKnownFileType = folder; name = veryLink; path = ../..; sourceTree = SOURCE_ROOT; };
+		195304EFC67D2DAA2D8EA8C5 /* TerminalScreen.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalScreen.swift; sourceTree = "<group>"; };
+		2069F4CEE5375BE14E17FAA5 /* HostStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostStore.swift; sourceTree = "<group>"; };
+		3550A490E6B7170E88F9EAE0 /* VerySSHTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = VerySSHTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		3B98ED46BB9993431C20FEA3 /* GatewayAuthSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GatewayAuthSheet.swift; sourceTree = "<group>"; };
+		47A542995579B511A01244D2 /* HostEditorSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostEditorSheet.swift; sourceTree = "<group>"; };
+		4D131535E81D06B400616FFE /* HostListView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HostListView.swift; sourceTree = "<group>"; };
+		6297557239F3ADC203B4DAE6 /* VeryLinkTunnelBridge.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VeryLinkTunnelBridge.swift; sourceTree = "<group>"; };
+		6A66D1D30D1341FF6C801ACC /* SSHTerminalSession.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SSHTerminalSession.swift; sourceTree = "<group>"; };
+		6E3B96CEB2DCEB2E981019FE /* TerminalKeyMapper.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalKeyMapper.swift; sourceTree = "<group>"; };
+		79E1CFCFDB1286524BBF6C87 /* VerySSHTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VerySSHTests.swift; sourceTree = "<group>"; };
+		9CA58E5B2A5C9D26180D3138 /* VeryPassEnrollSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VeryPassEnrollSheet.swift; sourceTree = "<group>"; };
+		A88EB6CE5769A4E58B0A4307 /* KeyManagerSheet.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyManagerSheet.swift; sourceTree = "<group>"; };
+		BA7E117BF5FC907D27FE26D7 /* SSHKeyStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SSHKeyStore.swift; sourceTree = "<group>"; };
+		D1C71365951F818FEE761E1B /* SSHHostProfile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SSHHostProfile.swift; sourceTree = "<group>"; };
+		D8394EC21E7891C9F01CF7A8 /* VerySSH.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = VerySSH.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		F881BB82ACFC5A28E1C365A9 /* VerySSHApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = VerySSHApp.swift; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		184FB271C9E943781758A31D /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				F02946B9D2EDCAC5963AC18A /* VeryPass in Frameworks */,
+				14A93ECCF784F5589A4E76F4 /* SwiftTerm in Frameworks */,
+				35BCC19516C32D857A4595E5 /* Citadel in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		0A24075611745DE7FF42FF3C = {
+			isa = PBXGroup;
+			children = (
+				5C76D36B927CA9267D8B4506 /* Packages */,
+				4FD882AE917C5D3930FF0AF4 /* Sources */,
+				0D301A345DE0980960266D35 /* Tests */,
+				5EC64B5A33CDD32FF5086BC8 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		0D301A345DE0980960266D35 /* Tests */ = {
+			isa = PBXGroup;
+			children = (
+				79E1CFCFDB1286524BBF6C87 /* VerySSHTests.swift */,
+			);
+			path = Tests;
+			sourceTree = "<group>";
+		};
+		4FD882AE917C5D3930FF0AF4 /* Sources */ = {
+			isa = PBXGroup;
+			children = (
+				F3E577894906CDDEAC35A72F /* Models */,
+				BD37A100EAEA1F800CF50412 /* Transport */,
+				A130D7944EEB1B8F8E9F106B /* UI */,
+			);
+			path = Sources;
+			sourceTree = "<group>";
+		};
+		5C76D36B927CA9267D8B4506 /* Packages */ = {
+			isa = PBXGroup;
+			children = (
+				019F1CC039B1E8DC831C90F9 /* veryLink */,
+			);
+			name = Packages;
+			sourceTree = "<group>";
+		};
+		5EC64B5A33CDD32FF5086BC8 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				D8394EC21E7891C9F01CF7A8 /* VerySSH.app */,
+				3550A490E6B7170E88F9EAE0 /* VerySSHTests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+		A130D7944EEB1B8F8E9F106B /* UI */ = {
+			isa = PBXGroup;
+			children = (
+				3B98ED46BB9993431C20FEA3 /* GatewayAuthSheet.swift */,
+				47A542995579B511A01244D2 /* HostEditorSheet.swift */,
+				4D131535E81D06B400616FFE /* HostListView.swift */,
+				A88EB6CE5769A4E58B0A4307 /* KeyManagerSheet.swift */,
+				195304EFC67D2DAA2D8EA8C5 /* TerminalScreen.swift */,
+				9CA58E5B2A5C9D26180D3138 /* VeryPassEnrollSheet.swift */,
+				F881BB82ACFC5A28E1C365A9 /* VerySSHApp.swift */,
+			);
+			path = UI;
+			sourceTree = "<group>";
+		};
+		BD37A100EAEA1F800CF50412 /* Transport */ = {
+			isa = PBXGroup;
+			children = (
+				6A66D1D30D1341FF6C801ACC /* SSHTerminalSession.swift */,
+				6E3B96CEB2DCEB2E981019FE /* TerminalKeyMapper.swift */,
+				6297557239F3ADC203B4DAE6 /* VeryLinkTunnelBridge.swift */,
+			);
+			path = Transport;
+			sourceTree = "<group>";
+		};
+		F3E577894906CDDEAC35A72F /* Models */ = {
+			isa = PBXGroup;
+			children = (
+				2069F4CEE5375BE14E17FAA5 /* HostStore.swift */,
+				D1C71365951F818FEE761E1B /* SSHHostProfile.swift */,
+				BA7E117BF5FC907D27FE26D7 /* SSHKeyStore.swift */,
+			);
+			path = Models;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		9A640E6F4BB632131F36E7C2 /* VerySSHTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 1D13102CECA783E7D87FB79C /* Build configuration list for PBXNativeTarget "VerySSHTests" */;
+			buildPhases = (
+				247F1F44ABC7677EC316C5E9 /* Sources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				9A88F43DAC215535D689BB14 /* PBXTargetDependency */,
+			);
+			name = VerySSHTests;
+			packageProductDependencies = (
+			);
+			productName = VerySSHTests;
+			productReference = 3550A490E6B7170E88F9EAE0 /* VerySSHTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		BAE1D7B17957960A3E796F5C /* VerySSH */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 8810C36880A48E25715035A3 /* Build configuration list for PBXNativeTarget "VerySSH" */;
+			buildPhases = (
+				62A0A1E9FC75FF042165051F /* Sources */,
+				184FB271C9E943781758A31D /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			name = VerySSH;
+			packageProductDependencies = (
+				FA1BEFE63F7B72E9056134FD /* VeryPass */,
+				97E09378F4FB5F542CB8F835 /* SwiftTerm */,
+				269A0087024FC53B7D54CF04 /* Citadel */,
+			);
+			productName = VerySSH;
+			productReference = D8394EC21E7891C9F01CF7A8 /* VerySSH.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		E5EC29B2C8C10D941A7E021B /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = YES;
+				LastUpgradeCheck = 1600;
+				TargetAttributes = {
+					BAE1D7B17957960A3E796F5C = {
+						ProvisioningStyle = Automatic;
+					};
+				};
+			};
+			buildConfigurationList = E65399EDBBD579D615EACC64 /* Build configuration list for PBXProject "VerySSH" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				Base,
+				en,
+			);
+			mainGroup = 0A24075611745DE7FF42FF3C;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				DA5455F452A9D9E160558197 /* XCRemoteSwiftPackageReference "Citadel" */,
+				47A27E39ECBD24710FDB3537 /* XCRemoteSwiftPackageReference "SwiftTerm" */,
+				777CC24254826A930F1A8FA2 /* XCLocalSwiftPackageReference "../.." */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = 5EC64B5A33CDD32FF5086BC8 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				BAE1D7B17957960A3E796F5C /* VerySSH */,
+				9A640E6F4BB632131F36E7C2 /* VerySSHTests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXSourcesBuildPhase section */
+		247F1F44ABC7677EC316C5E9 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B14B1338B043EE0F10FEBD5A /* VerySSHTests.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		62A0A1E9FC75FF042165051F /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				0871C7FB94A09E847192F6FE /* GatewayAuthSheet.swift in Sources */,
+				EE405F8141D015B5D772B010 /* HostEditorSheet.swift in Sources */,
+				F04C553ED916A564C6E10A8E /* HostListView.swift in Sources */,
+				A27309E5000592A0A4918F70 /* HostStore.swift in Sources */,
+				99DD1565A81481DED47398E5 /* KeyManagerSheet.swift in Sources */,
+				D0634FA32602B96EDA84FDB6 /* SSHHostProfile.swift in Sources */,
+				E799FC38B9AB6D8812535025 /* SSHKeyStore.swift in Sources */,
+				5F55B88ABAEF9FC68C9B9AD3 /* SSHTerminalSession.swift in Sources */,
+				E8DA53C60E3777150B3675C9 /* TerminalKeyMapper.swift in Sources */,
+				55F0B3BA4D1F07A4EACA7590 /* TerminalScreen.swift in Sources */,
+				740B433BBB827104BA1C04A0 /* VeryLinkTunnelBridge.swift in Sources */,
+				ABBDA2F01DDF6C18C7930761 /* VeryPassEnrollSheet.swift in Sources */,
+				C72D52411FB457073CC50BD4 /* VerySSHApp.swift in Sources */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		9A88F43DAC215535D689BB14 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = BAE1D7B17957960A3E796F5C /* VerySSH */;
+			targetProxy = E6E9306AC5C68EFA584CEF52 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		429D9F97DF199ADB4BE504B3 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.verylink.VerySSHTests;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.9;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/VerySSH.app/VerySSH";
+			};
+			name = Debug;
+		};
+		440AC6D77403765AC5C1FDD1 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = Resources/VerySSH.entitlements;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Resources/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.verylink.veryssh;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.9;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Release;
+		};
+		56BE84907E4592F5F143D569 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"$(inherited)",
+					"DEBUG=1",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		6328171B511894D9F2782A00 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = Resources/VerySSH.entitlements;
+				CODE_SIGN_IDENTITY = "iPhone Developer";
+				CODE_SIGN_STYLE = Automatic;
+				GENERATE_INFOPLIST_FILE = NO;
+				INFOPLIST_FILE = Resources/Info.plist;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.verylink.veryssh;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.9;
+				TARGETED_DEVICE_FAMILY = "1,2";
+			};
+			name = Debug;
+		};
+		7C1169C667D51F7F02B67215 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 17.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		A52550DFBF132E5F87271E16 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+					"@loader_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.verylink.VerySSHTests;
+				SDKROOT = iphoneos;
+				SWIFT_VERSION = 5.9;
+				TARGETED_DEVICE_FAMILY = "1,2";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/VerySSH.app/VerySSH";
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		1D13102CECA783E7D87FB79C /* Build configuration list for PBXNativeTarget "VerySSHTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				429D9F97DF199ADB4BE504B3 /* Debug */,
+				A52550DFBF132E5F87271E16 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		8810C36880A48E25715035A3 /* Build configuration list for PBXNativeTarget "VerySSH" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				6328171B511894D9F2782A00 /* Debug */,
+				440AC6D77403765AC5C1FDD1 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+		E65399EDBBD579D615EACC64 /* Build configuration list for PBXProject "VerySSH" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				56BE84907E4592F5F143D569 /* Debug */,
+				7C1169C667D51F7F02B67215 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Debug;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		777CC24254826A930F1A8FA2 /* XCLocalSwiftPackageReference "../.." */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = ../..;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCRemoteSwiftPackageReference section */
+		47A27E39ECBD24710FDB3537 /* XCRemoteSwiftPackageReference "SwiftTerm" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/migueldeicaza/SwiftTerm.git";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 1.2.0;
+			};
+		};
+		DA5455F452A9D9E160558197 /* XCRemoteSwiftPackageReference "Citadel" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/orlandos-nl/Citadel.git";
+			requirement = {
+				kind = upToNextMajorVersion;
+				minimumVersion = 0.10.0;
+			};
+		};
+/* End XCRemoteSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		269A0087024FC53B7D54CF04 /* Citadel */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = DA5455F452A9D9E160558197 /* XCRemoteSwiftPackageReference "Citadel" */;
+			productName = Citadel;
+		};
+		97E09378F4FB5F542CB8F835 /* SwiftTerm */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = 47A27E39ECBD24710FDB3537 /* XCRemoteSwiftPackageReference "SwiftTerm" */;
+			productName = SwiftTerm;
+		};
+		FA1BEFE63F7B72E9056134FD /* VeryPass */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = VeryPass;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = E5EC29B2C8C10D941A7E021B /* Project object */;
+}

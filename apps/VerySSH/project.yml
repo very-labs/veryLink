@@ -1,0 +1,66 @@
+name: VerySSH
+options:
+  bundleIdPrefix: com.verylink
+  deploymentTarget:
+    iOS: "17.0"
+  xcodeVersion: "16.0"
+  generateEmptyDirectories: true
+
+packages:
+  VeryLink:
+    path: ../..
+  SwiftTerm:
+    url: https://github.com/migueldeicaza/SwiftTerm.git
+    from: 1.2.0
+  Citadel:
+    url: https://github.com/orlandos-nl/Citadel.git
+    from: 0.10.0
+
+targets:
+  VerySSH:
+    type: application
+    platform: iOS
+    sources:
+      - path: Sources
+    info:
+      path: Resources/Info.plist
+      properties:
+        CFBundleDisplayName: VerySSH
+        CFBundleShortVersionString: "0.1.0"
+        CFBundleVersion: "1"
+        UILaunchScreen: {}
+        NSLocalNetworkUsageDescription: "VerySSH uses the local network to discover and connect to veryLink gateways and LAN SSH hosts."
+        NSBonjourServices:
+          - _verylink._tcp
+          - _ssh._tcp
+    entitlements:
+      path: Resources/VerySSH.entitlements
+      properties:
+        keychain-access-groups:
+          - "$(AppIdentifierPrefix)com.veryfamily.verypass"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.verylink.veryssh
+        SWIFT_VERSION: "5.9"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        CODE_SIGN_STYLE: Automatic
+        GENERATE_INFOPLIST_FILE: NO
+    dependencies:
+      - package: VeryLink
+        product: VeryPass
+      - package: SwiftTerm
+        product: SwiftTerm
+      - package: Citadel
+        product: Citadel
+
+  VerySSHTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Tests
+    settings:
+      base:
+        SWIFT_VERSION: "5.9"
+        GENERATE_INFOPLIST_FILE: YES
+    dependencies:
+      - target: VerySSH

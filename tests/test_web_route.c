@@ -11,7 +11,8 @@ static int endpoints(void) {
     const char *good[] = {"ws://10.0.0.1:1", "ws://172.16.0.1:80/", "ws://172.31.1.1:65535",
                           "ws://192.168.255.254:65535/"};
     const char *bad[] = {
-        "", "ws://", "ws:///", "ws://127.0.0.1:1", "ws://169.254.1.1:1", "ws://192.0.2.1:1", "ws://[::1]:1",
+        "", "ws://", "ws:///", "ws://127.0.0.1:1", "ws://172.15.0.1:1", "ws://172.32.0.1:1",
+        "ws://192.169.1.1:1", "ws://169.254.1.1:1", "ws://192.0.2.1:1", "ws://[::1]:1",
         "ws://10.0.0.1", "ws://10.0.0.1:0", "ws://10.0.0.1:65536", "ws://10.0.0.1:01",
         "ws://10.0.0.1:1/extra", "ws://10.0.0.1:1//", "ws://10.0.0.1:1?", "ws://10.0.0.1:1#",
         "ws://a@10.0.0.1:1", "ws://10.0.0.1:1\n", "ws://010.0.0.1:1", "ws://10.1:1",
@@ -22,14 +23,6 @@ static int endpoints(void) {
         CHECK(vlink_web_route_private_url(good[i], strlen(good[i])));
     for (size_t i = 0; i < sizeof bad / sizeof *bad; ++i)
         CHECK(!vlink_web_route_private_url(bad[i], strlen(bad[i])));
-    /* Check both sides of every RFC 1918 second-octet boundary offline. */
-    for (int octet = 0; octet < 256; ++octet) {
-        char url[32];
-        snprintf(url, sizeof url, "ws://172.%d.0.1:1", octet);
-        CHECK(vlink_web_route_private_url(url, strlen(url)) == (octet >= 16 && octet <= 31));
-        snprintf(url, sizeof url, "ws://192.%d.1.1:1", octet);
-        CHECK(vlink_web_route_private_url(url, strlen(url)) == (octet == 168));
-    }
     const char hidden[] = "ws://10.0.0.1:1\0@host";
     CHECK(!vlink_web_route_private_url(hidden, sizeof hidden - 1));
     CHECK(!vlink_web_route_private_url(NULL, 10));

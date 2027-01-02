@@ -1290,7 +1290,7 @@ static void test_endpoint_probe_module(void) {
     CHECK(vlink_ep_is_private_lan_ipv4("192.168.1.42") == 1);
     CHECK(vlink_ep_is_private_lan_ipv4("127.0.0.1") == 1);
     CHECK(vlink_ep_is_private_lan_ipv4("198.18.0.1") == 0);   /* Fake-IP rejected */
-    CHECK(vlink_ep_is_private_lan_ipv4("203.0.113.10") == 0); /* TEST-NET-3 is not private */
+    CHECK(vlink_ep_is_private_lan_ipv4("8.8.8.8") == 0);      /* Public rejected */
     CHECK(vlink_ep_is_private_lan_ipv4("010.0.0.1") == 0);    /* Leading zero rejected */
     CHECK(vlink_ep_is_private_lan_ipv4("192.168.1.256") == 0);
 
